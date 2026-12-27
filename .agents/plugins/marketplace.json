@@ -1,0 +1,20 @@
+{
+  "name": "synoframe",
+  "interface": {
+    "displayName": "SynoFrame"
+  },
+  "plugins": [
+    {
+      "name": "synoframe",
+      "source": {
+        "source": "local",
+        "path": "./plugins/synoframe"
+      },
+      "category": "Productivity",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      }
+    }
+  ]
+}

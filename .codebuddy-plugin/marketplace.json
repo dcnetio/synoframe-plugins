@@ -1,0 +1,15 @@
+{
+  "name": "synoframe",
+  "owner": {
+    "name": "SynoFrame"
+  },
+  "description": "开发无需自建后端、可快速发布的去中心化应用和网站，支持数据、支付和模型接入",
+  "plugins": [
+    {
+      "name": "synoframe",
+      "description": "开发无需自建后端、可快速发布的去中心化应用和网站，支持数据、支付和模型接入",
+      "version": "0.3.0",
+      "source": "./plugins/synoframe"
+    }
+  ]
+}

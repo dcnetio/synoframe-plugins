@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "synoframe": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@synoframe/mcp@0.3.0"
+      ],
+      "env": {
+        "SYNOFRAME_ORIGIN": "https://synoframe.com"
+      }
+    }
+  }
+}

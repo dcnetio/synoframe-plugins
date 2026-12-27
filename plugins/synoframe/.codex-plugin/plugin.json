@@ -1,0 +1,40 @@
+{
+  "name": "synoframe",
+  "version": "0.3.0",
+  "description": "开发无需自建后端、可快速发布的去中心化应用和网站，支持数据、支付和模型接入",
+  "author": {
+    "name": "SynoFrame"
+  },
+  "homepage": "https://synoframe.com/",
+  "mcpServers": "./.mcp.json",
+  "keywords": [
+    "synoframe",
+    "dcapi",
+    "mcp",
+    "mcp-apps",
+    "frontend",
+    "serverless",
+    "decentralized-apps"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "SynoFrame",
+    "shortDescription": "开发无需自建后端、可快速发布的去中心化应用和网站，支持数据、支付和模型接入",
+    "developerName": "SynoFrame",
+    "category": "Productivity",
+    "longDescription": "一次安装获得 synoframe Skill 和 MCP 启动配置。直接描述一个无需自建后端的应用，助手就能参考工作台当前的 DCAPI 文档进行开发，校验数据、支付和模型配置，并将草稿送回工作台预览。发布前由你确认。",
+    "websiteURL": "https://synoframe.com/",
+    "defaultPrompt": [
+      "帮我做一个不用服务端就能用的活动报名网站，先列出需要的数据权限。",
+      "打开 SynoFrame，检查当前草稿的支付和模型配置，先不要改动。",
+      "把已有的预约应用改成可以快速发布的版本，保留现有数据配置。"
+    ],
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ]
+  }
+}
