@@ -35,9 +35,15 @@ Build and edit apps with your coding assistant. SynoFrame connects the frontend 
 
 ## 安装与调用
 
-正式发行后，可从 [SynoFrame 安装与下载](https://get.baybird.cn/synoframe/) 获取插件、独立 Skill 和各系统的 MCP 安装包。
+可从 [SynoFrame 安装与下载](https://get.baybird.cn/synoframe/) 获取插件、独立 Skill 和各系统的 MCP 安装包。
 
-推荐安装同时包含 Skill 和 MCP 配置的 SynoFrame 插件。只下载了 Skill 时，导入含 [SKILL.md](SKILL.md) 的 `synoframe` 目录，另行注册同一发行版的 **SynoFrame MCP**。已有服务时保留一份即可。详见[连接指南](references/host-install.md)。
+**第一次使用**，在新对话里说「用 SynoFrame 检查连接，先不要创建应用」。也可以直接描述要做的应用。技能被调用后会检查当前工具能否连接工作台。
+
+- 已安装组合插件时，助手会直接打开工作台，读到应用规范后报告连接结果。
+- 从 SkillHub 单独安装技能时，如果缺少 MCP，助手会给出当前客户端的配置步骤。按提示启用后回复「装好了」，助手会重新检查。工具列表没有刷新时，重开客户端并新建对话。
+- 已配置但无法连接时，先检查开关、启动错误和当前会话。登录或页面重连问题无需重装。
+
+检测优先使用当前客户端的工具列表。必要且宿主允许时，助手可运行随包附带的只读检查，查看所选客户端的本机注册状态和 Node.js 环境。检查脚本不会联网、安装软件、修改配置或输出配置值。手动配置见[连接指南](references/host-install.md)。
 
 | 平台 | 手动调用 |
 | --- | --- |

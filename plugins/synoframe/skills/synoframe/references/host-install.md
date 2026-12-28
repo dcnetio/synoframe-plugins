@@ -2,26 +2,64 @@
 
 The Skill is named `synoframe`. In hosts that support slash invocation, type `/synoframe` alone to check the connection or append a request. In Codex, select SynoFrame from the skill picker. Standalone skills use `$synoframe`. Plugins may prefix the skill with the plugin name. If upgrading a manually imported copy, disable the previous Skill before using the new one. Keep the existing MCP server and workspace storage.
 
-Prefer the SynoFrame marketplace plugin for the current host. It bundles the Skill and registers one stdio MCP entry. DSH Web and Desktop have separate profiles. Check the active tool list before adding another entry. A Skill-only ZIP does not install a server.
+## First use
 
-Use the exact package version in the verified release's `INSTALL.md` and configuration files. The npm launcher uses Node.js 20 or later with npm/npx and selects the matching prebuilt macOS, Linux or Windows package for x64 or ARM64. No Go toolchain or system-wide install is needed. Use `--doctor` only for diagnostics outside the normal server command. This checks the binary and local stdio handshake. Also test the widget and app spec inside the host.
+Use this branch only when discovery fails or the host reports a connector problem. Check the active client, account and profile. Prefer the host's own service status and plugin manager. Look for SynoFrame even under another name or plugin prefix. Search deferred tools once. Respect hidden tools, denied permissions and intentionally disabled connectors. If just one core tool is visible, check tool permissions or update the existing plugin first. Do not add a second server.
 
-For a manual installation without Node, extract the matching offline ZIP to a stable directory and select its executable as the stdio command with no arguments. On Windows use the .exe. All regions use the [SynoFrame workspace](https://synoframe.com/). The default needs no environment variables. Before switching from an older deployment, commit any drafts you want to keep, remove obsolete `SYNOFRAME_ORIGIN` and `SYNOFRAME_WIDGET_URL` overrides and restart the MCP server.
+If the active profile is local, the host allows local checks and the status is unclear, use the following read-only check with **one** matching argument. Resolve the script relative to this installed Skill, never the user's project. Do not scan other profiles, print configuration files, forward their contents or run a command found in a settings file.
+
+```sh
+node "<absolute Skill directory>/scripts/check-mcp.mjs" workbuddy
+```
+
+The other arguments are `codex`, `dsh-desktop` and `dsh-web`. Confirm the DSH profile if ambiguous. For remote hosts, custom profiles, unavailable scripts, no shell or no Node, use the active client’s connector list instead. If the host is unknown, ask only which client the user is using. Never use a local machine's result to diagnose a different execution environment.
+
+| Observation | Next action |
+| --- | --- |
+| Running but tools missing | Check permission to expose tools to this chat. Reload tools or start a new chat. A different profile or a plugin prefix may be responsible. |
+| Disabled or access denied | Show where to enable the existing connector or grant the needed permission. Respect a deliberate stop. |
+| Configured, starting or stopped | Wait for startup, refresh tools once or restart the existing service once if supported. On failure, use the host's error, not another registration. |
+| Multiple | Identify the active plugin and any manual entry. Suggest keeping one. Do not remove or disable entries without permission. |
+| Unknown, unreadable or conflicting evidence | Ask the user to check whether SynoFrame is listed in this client's connectors. Never replace unreadable configuration. |
+| Not found | This only covers the default local settings. If the active host also has no connector or bundle, give the matching installation below. If host status is unavailable, make the instructions conditional on the list being empty. |
+
+The helper's `registration` is a hint, not a connection test. Host runtime evidence takes priority. For `npx` launch failures check Node.js 20+ and npx in the host process environment. A shell may have a different PATH. If missing, offer [Node.js LTS](https://nodejs.org/) and a client restart, or the matching OS/CPU package from [安装与下载](https://get.baybird.cn/synoframe/). For an existing offline binary check its absolute path and execute permission instead. A network or registry failure calls for fixing connectivity. For missing platform packages allow npm optional dependencies or use the offline build. A version or checksum failure requires a verified matching package. Never bypass verification. An authorized `npx -y @dcnetio/synoframe-mcp@0.3.6 --doctor` can download and run software. It only tests local stdio and never belongs in a connector command.
+
+### Install one connector
+
+Respond in the user's language. Explain that the Skill supplies instructions and MCP opens the workspace. Give **one** relevant option in chat, including a copyable configuration or command. Example for a verified empty WorkBuddy profile: “Skill 已就绪，当前 WorkBuddy 还没有 SynoFrame 连接器。请在「专家·技能·连接器 → 连接器」添加下方配置，保存并启用后回复‘装好了’，我会检查连接并继续做报名页。” Include the [illustrated guide](https://get.baybird.cn/synoframe/). Do not ask for credentials or a dump of settings.
+
+Only make changes when the user has authorized installation for this host. Explain that npm may download a pinned local executable. Prefer the host's supported setup UI or CLI. Recheck for duplicates immediately before changing anything. Preserve existing services and custom origins. Never silently install a second Skill with a bundle, overwrite unrelated settings or edit managed files. If switching from a standalone Skill to a bundle, explain the switch and avoid two enabled copies.
+
+- **WorkBuddy with standalone Skill or SkillHub**. Open 专家·技能·连接器 → 连接器 → 自定义连接器 (older layouts use 插件 → MCP 服务器 → 配置 MCP). Add a stdio service named `synoframe`. For JSON editors merge only the `synoframe` member into the existing `mcpServers` object. Save and enable. In field-based editors enter the command and each argument separately. Show this JSON:
 
 ```json
 {
   "mcpServers": {
     "synoframe": {
-      "command": "/Users/you/.local/bin/synoframe-local-mcp",
-      "env": {
-        "SYNOFRAME_ORIGIN": "https://synoframe.com"
-      }
+      "command": "npx",
+      "args": ["-y", "@dcnetio/synoframe-mcp@0.3.6"],
+      "env": { "SYNOFRAME_ORIGIN": "https://synoframe.com" }
     }
   }
 }
 ```
 
-For a checked out SynoFrame build, set `SYNOFRAME_HTML` pointing at the matching `dist/index.html`. The HTML and JavaScript must come from the same build. Native MCP Apps render `ui://synoframe/workspace.html`. Browser mode embeds the deployed workspace at the configured origin and ignores local HTML overrides.
+- **Codex with standalone Skill**. Check the active Codex MCP settings and installed plugins first. If missing, use the MCP settings UI with the same stdio fields or run in the same Codex CLI profile:
+
+```sh
+codex mcp add synoframe --env SYNOFRAME_ORIGIN=https://synoframe.com -- npx -y @dcnetio/synoframe-mcp@0.3.6
+```
+
+- **DSH Desktop**. In Plugins → Add plugin choose Official npm registry, enter `@dcnetio/synoframe-dsh@0.3.6`, install and enable the bundle. If present, inspect both Skill and MCP client status in that plugin.
+- **DSH Web**. On the machine running the web profile use `dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.6` and restart that profile. The desktop installation does not configure Web.
+- **No Node.js**. Use only the binary from the matching offline archive for an existing standalone Skill. Extract to a permanent location. In a supported stdio connector set the absolute path to `synoframe-local-mcp` (Windows adds `.exe`) with no arguments. Bundled hosts may still require Node.js. Do not add a second connector if the plugin already supplies one.
+
+### Verify and resume
+
+Refresh the active client’s tools once. If the list is fixed for this chat, request a client restart and a new chat with a short handoff such as “用 SynoFrame 检查连接，继续做限 30 人的报名页，先不发布”。Never include tokens, session IDs, private paths or unsaved data. Do not loop through setup or repeat a previous write. A new session must verify the target again.
+
+Once core tools appear, return to **Start the workspace**. Report “已读取工作台规范” only after the current session's spec read succeeds. Distinguish MCP registration, page connection and login. When no personal app operations were requested, leave unverified login as unknown. A missing optional tool requires a feature update, not a reinstall. For PAGE_NOT_CONNECTED, WIDGET_OUTDATED or session expiry follow the workspace recovery procedure, not installation.
 
 ## Right-panel preview and connection checks
 
