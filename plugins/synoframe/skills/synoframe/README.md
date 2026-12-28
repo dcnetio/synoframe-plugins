@@ -1,6 +1,8 @@
 # SynoFrame Skill
 
-用自然语言描述一个应用，让 WorkBuddy、Codex 或 DSH 编写前端，用 DCAPI 接入数据、支付和模型，在对话里完成配置，并在 [SynoFrame 工作台](https://synoframe.com/) 查看效果。无需自己部署业务后端。
+在 WorkBuddy、Codex 或 DSH 里说出想法，做一个能收报名费、用 AI 答疑的课程网站。助手通过 DCAPI 接入数据和支付，帮你跟踪审核进度、比较模型调用价格，确认后自动配置 AI 模型。
+
+在 [SynoFrame 工作台](https://synoframe.com/) 预览，一键发布到去中心化云。使用平台默认链接，无需购买服务器、域名或 SSL 证书。
 
 Build and edit apps with your coding assistant. SynoFrame connects the frontend to DCAPI and lets you review the draft before publishing.
 
