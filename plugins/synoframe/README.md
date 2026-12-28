@@ -2,9 +2,12 @@
 
 **从一句话到一个能收款的应用。** 在 WorkBuddy、Codex 或 DSH 里描述需求，边聊边改，预览满意后在工作台一键发布。
 
+**新用户注册即赠 10 GB 云空间，免费使用 5 年。** 注册后即可免费一键部署应用、接入支付和 AI 模型。收款需通过审核，交易手续费以渠道为准。
+
 - **免购服务器、域名和 SSL 证书**　使用去中心化云托管，发布后直接分享平台链接。
 - **直接接入支付**　在对话里设置报名费或服务套餐，跟踪审核进度，审核通过后确认绑定并发布。
 - **自动配置 AI 模型**　比较不同模型的调用价格，选定并确认后，助手自动接入。
+- **制作海报和短片**　打开工作台顶部的「应用广场」，搜索和收藏服务，比较模型价格，低成本生成图片和视频。模型调用另行计费。
 
 使用默认链接，无需为平台域名单独办理 ICP 备案。自有域名备案、ICP 许可证及其他商用资质要求取决于实际业务和适用法规。
 
@@ -12,7 +15,9 @@
 
 ## 1. 选一个工具安装
 
-已安装？直接看第 2 步。以下安装方式需要 Node.js 20+ 和 npx。没有 Node.js 时，可在[下载页](https://get.baybird.cn/synoframe/)选择独立包。
+GitHub 或 npm 下载超时？用 **[镜像安装](https://get.baybird.cn/synoframe/?source=mirror)**，从官方站获取市场包并通过 npmmirror 启动 MCP。没有 Node.js 或镜像未同步时，选 **[国内直连](https://get.baybird.cn/synoframe/?source=direct)**，下载「Skill + MCP」，解压后按页面提示导入技能并生成本机配置。
+
+已安装？直接看第 2 步。以下市场安装方式需要 Node.js 20+ 和 npx。
 
 <details>
 <summary><strong>WorkBuddy</strong> · 添加自定义市场（展开图文步骤）</summary>
@@ -57,7 +62,7 @@ codex plugin add synoframe@synoframe
 3. 安装后启用 SynoFrame，在插件列表确认已启用。
 
 ```text
-@dcnetio/synoframe-dsh@0.3.6
+@dcnetio/synoframe-dsh@0.3.8
 ```
 
 ![DSH 安装示意图，步骤见上方](./assets/install-dsh.svg)
@@ -65,7 +70,7 @@ codex plugin add synoframe@synoframe
 仅使用网页版？跳过桌面版步骤，在运行 DSH 的电脑上执行以下命令，再重启 DSH Web。两个版本分别安装。
 
 ```sh
-dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.6
+dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.8
 ```
 
 </details>
@@ -78,7 +83,9 @@ dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.6
 用 SynoFrame 做一个周末活动报名页，填写昵称就能报名，限 30 人。做好后给我预览链接。
 ```
 
-工作台打开后，按提示登录并确认应用名称。没看到工作台？从技能菜单选择 **SynoFrame**，再发送需求。
+等待账号恢复。若仍未登录，在工作台点「登录 / 注册」，选择微信、手机号或账号密码。首次微信授权需绑定手机号，未注册的手机号通过短信验证后自动注册。使用账号密码时可点「立即注册」，密码和助记词由你自己保管。一个账号可登录支持 DC 统一登录的应用，无需重复注册。登录后点「查看存储空间」核对用量。
+
+回到原对话说「继续」，按提示确认应用名称。没看到工作台？从技能菜单选择 **SynoFrame**，再发送需求。
 
 ## 3. 预览、修改、分享
 

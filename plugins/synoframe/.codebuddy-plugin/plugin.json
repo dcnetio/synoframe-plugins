@@ -1,7 +1,7 @@
 {
   "name": "synoframe",
-  "version": "0.3.6",
-  "description": "对话开发应用，一键发布到去中心化云。免购服务器、域名和证书，支持支付接入与 AI 模型自动配置",
+  "version": "0.3.8",
+  "description": "免购服务器，对话开发应用。免费一键部署、接入支付和 AI 模型。注册即赠 10 GB 云空间，免费使用 5 年",
   "author": {
     "name": "SynoFrame"
   },

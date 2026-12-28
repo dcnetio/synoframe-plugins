@@ -23,7 +23,7 @@ The other arguments are `codex`, `dsh-desktop` and `dsh-web`. Confirm the DSH pr
 | Unknown, unreadable or conflicting evidence | Ask the user to check whether SynoFrame is listed in this client's connectors. Never replace unreadable configuration. |
 | Not found | This only covers the default local settings. If the active host also has no connector or bundle, give the matching installation below. If host status is unavailable, make the instructions conditional on the list being empty. |
 
-The helper's `registration` is a hint, not a connection test. Host runtime evidence takes priority. For `npx` launch failures check Node.js 20+ and npx in the host process environment. A shell may have a different PATH. If missing, offer [Node.js LTS](https://nodejs.org/) and a client restart, or the matching OS/CPU package from [安装与下载](https://get.baybird.cn/synoframe/). For an existing offline binary check its absolute path and execute permission instead. A network or registry failure calls for fixing connectivity. For missing platform packages allow npm optional dependencies or use the offline build. A version or checksum failure requires a verified matching package. Never bypass verification. An authorized `npx -y @dcnetio/synoframe-mcp@0.3.6 --doctor` can download and run software. It only tests local stdio and never belongs in a connector command.
+The helper's `registration` is a hint, not a connection test. Host runtime evidence takes priority. For `npx` launch failures check Node.js 20+ and npx in the host process environment. A shell may have a different PATH. If missing, offer [Node.js LTS](https://nodejs.org/) and a client restart, or the matching OS/CPU package from [安装与下载](https://get.baybird.cn/synoframe/). For an existing offline binary check its absolute path and execute permission instead. If GitHub or npm is unreachable, follow the mirror guidance below. For a missing Node runtime use the direct standalone package. A workspace connectivity failure still requires checking access to https://synoframe.com/. For missing platform packages allow npm optional dependencies or use the offline build. A version or checksum failure requires a verified matching package. Never bypass verification. An authorized `npx -y @dcnetio/synoframe-mcp@0.3.8 --doctor` can download and run software. It only tests local stdio and never belongs in a connector command.
 
 ### Install one connector
 
@@ -31,6 +31,8 @@ Respond in the user's language. Explain that the Skill supplies instructions and
 
 Only make changes when the user has authorized installation for this host. Explain that npm may download a pinned local executable. Prefer the host's supported setup UI or CLI. Recheck for duplicates immediately before changing anything. Preserve existing services and custom origins. Never silently install a second Skill with a bundle, overwrite unrelated settings or edit managed files. If switching from a standalone Skill to a bundle, explain the switch and avoid two enabled copies.
 
+- **GitHub or npm installation failure**. For a SynoFrame download timeout, DNS failure, connection reset or a request for a domestic mirror, recommend [镜像安装](https://get.baybird.cn/synoframe/?source=mirror) with `&host=workbuddy`, `&host=codex`, `&host=dsh` or `&host=dsh-web` for this client. The official mirror ZIP is a local marketplace, not a Git URL. Use the DSH mirror bundle for DSH. These bundles use npmmirror for the MCP launcher. For an existing manual npx connector keep the pinned version and insert `--registry=https://registry.npmmirror.com/` and `--@dcnetio:registry=https://registry.npmmirror.com/` before the package argument with authorization. Do not edit global settings, change publishing targets or silently replace a managed plugin. If the mirror lacks that release or fails, use the standalone option. Permission, TLS and integrity errors require resolving the cause. A missing tool alone is not evidence of a network failure.
+- **Domestic direct download**. Link only the active client's instructions at `https://get.baybird.cn/synoframe/?source=direct&host=workbuddy`, substituting `codex`, `dsh` or `dsh-web` as appropriate. Choose the OS and CPU of the machine running MCP. Download the matching Skill + MCP ZIP and check SHA256SUMS. The Skill-only ZIP omits the program. Keep one matching Skill. Extract to a permanent directory and use the page to generate the local stdio configuration from the executable's absolute path with empty arguments. For DSH use the correct profile with MCP client enabled. Update an existing manual entry in place. A bundled service must not run alongside a second registration. Do not change global registries or suggest a marketplace ZIP or DSH index to bypass npm. Skip the npm steps below and verify the connection.
 - **WorkBuddy with standalone Skill or SkillHub**. Open 专家·技能·连接器 → 连接器 → 自定义连接器 (older layouts use 插件 → MCP 服务器 → 配置 MCP). Add a stdio service named `synoframe`. For JSON editors merge only the `synoframe` member into the existing `mcpServers` object. Save and enable. In field-based editors enter the command and each argument separately. Show this JSON:
 
 ```json
@@ -38,7 +40,7 @@ Only make changes when the user has authorized installation for this host. Expla
   "mcpServers": {
     "synoframe": {
       "command": "npx",
-      "args": ["-y", "@dcnetio/synoframe-mcp@0.3.6"],
+      "args": ["-y", "@dcnetio/synoframe-mcp@0.3.8"],
       "env": { "SYNOFRAME_ORIGIN": "https://synoframe.com" }
     }
   }
@@ -48,11 +50,11 @@ Only make changes when the user has authorized installation for this host. Expla
 - **Codex with standalone Skill**. Check the active Codex MCP settings and installed plugins first. If missing, use the MCP settings UI with the same stdio fields or run in the same Codex CLI profile:
 
 ```sh
-codex mcp add synoframe --env SYNOFRAME_ORIGIN=https://synoframe.com -- npx -y @dcnetio/synoframe-mcp@0.3.6
+codex mcp add synoframe --env SYNOFRAME_ORIGIN=https://synoframe.com -- npx -y @dcnetio/synoframe-mcp@0.3.8
 ```
 
-- **DSH Desktop**. In Plugins → Add plugin choose Official npm registry, enter `@dcnetio/synoframe-dsh@0.3.6`, install and enable the bundle. If present, inspect both Skill and MCP client status in that plugin.
-- **DSH Web**. On the machine running the web profile use `dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.6` and restart that profile. The desktop installation does not configure Web.
+- **DSH Desktop**. In Plugins → Add plugin choose Official npm registry, enter `@dcnetio/synoframe-dsh@0.3.8`, install and enable the bundle. If present, inspect both Skill and MCP client status in that plugin.
+- **DSH Web**. On the machine running the web profile use `dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.8` and restart that profile. The desktop installation does not configure Web.
 - **No Node.js**. Use only the binary from the matching offline archive for an existing standalone Skill. Extract to a permanent location. In a supported stdio connector set the absolute path to `synoframe-local-mcp` (Windows adds `.exe`) with no arguments. Bundled hosts may still require Node.js. Do not add a second connector if the plugin already supplies one.
 
 ### Verify and resume
