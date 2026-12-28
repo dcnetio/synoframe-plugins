@@ -1,6 +1,6 @@
 interface:
   display_name: "SynoFrame"
-  short_description: "开发无需自建后端、可快速发布的去中心化应用和网站，支持数据、支付和模型接入"
+  short_description: "开发和续改无需服务器、分享链接就能用的应用和网站，支持数据、支付、模型与快速发布"
   default_prompt: "用 $synoframe 打开工作台并检查连接。"
 policy:
   allow_implicit_invocation: true

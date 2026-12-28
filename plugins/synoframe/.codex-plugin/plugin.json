@@ -1,7 +1,7 @@
 {
   "name": "synoframe",
-  "version": "0.3.1",
-  "description": "开发无需自建后端、可快速发布的去中心化应用和网站，支持数据、支付和模型接入",
+  "version": "0.3.6",
+  "description": "开发和续改无需服务器、分享链接就能用的应用和网站，支持数据、支付、模型与快速发布",
   "author": {
     "name": "SynoFrame"
   },
@@ -19,14 +19,14 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "SynoFrame",
-    "shortDescription": "开发无需自建后端、可快速发布的去中心化应用和网站，支持数据、支付和模型接入",
+    "shortDescription": "开发和续改无需服务器、分享链接就能用的应用和网站，支持数据、支付、模型与快速发布",
     "developerName": "SynoFrame",
     "category": "Productivity",
-    "longDescription": "一次安装获得 synoframe Skill 和 MCP 启动配置。直接描述一个无需自建后端的应用，助手就能参考工作台当前的 DCAPI 文档进行开发，校验数据、支付和模型配置，并将草稿送回工作台预览。发布前由你确认。",
+    "longDescription": "一次安装获得 synoframe Skill 和 MCP 启动配置。直接描述一个无需自建后端、分享链接就能用的应用，后续可以接着说“给首页加搜索”。助手就能参考工作台当前的 DCAPI 文档进行开发，在对话中配置主题、支付和模型，查看审核状态和调用费率，并将草稿送回工作台预览。发布前由你确认。",
     "websiteURL": "https://synoframe.com/",
     "defaultPrompt": [
-      "帮我做一个不用服务端就能用的活动报名网站，先列出需要的数据权限。",
-      "打开 SynoFrame，检查当前草稿的支付和模型配置，先不要改动。",
+      "做个群里发链接就能用的报名页，不用服务器，先检查数据权限。",
+      "打开 SynoFrame，查看支付审核进度和模型调用价格，先不要改动。",
       "把已有的预约应用改成可以快速发布的版本，保留现有数据配置。"
     ],
     "logo": "./assets/icon.png",
