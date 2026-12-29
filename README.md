@@ -62,7 +62,7 @@ codex plugin add synoframe@synoframe
 3. 安装后启用 SynoFrame，在插件列表确认已启用。
 
 ```text
-@dcnetio/synoframe-dsh@0.3.8
+@dcnetio/synoframe-dsh@0.3.9
 ```
 
 ![DSH 安装示意图，步骤见上方](./plugins/synoframe/assets/install-dsh.svg)
@@ -70,7 +70,7 @@ codex plugin add synoframe@synoframe
 仅使用网页版？跳过桌面版步骤，在运行 DSH 的电脑上执行以下命令，再重启 DSH Web。两个版本分别安装。
 
 ```sh
-dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.8
+dsh plugin --profile web add @dcnetio/synoframe-dsh@0.3.9
 ```
 
 </details>

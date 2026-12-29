@@ -8,7 +8,7 @@
     {
       "name": "synoframe",
       "description": "免购服务器，对话开发应用。免费一键部署、接入支付和 AI 模型。注册即赠 10 GB 云空间，免费使用 5 年",
-      "version": "0.3.8",
+      "version": "0.3.9",
       "source": "./plugins/synoframe"
     }
   ]

@@ -35,16 +35,17 @@ function workbuddy() {
   const root = join(home, ".workbuddy");
   const config = read(join(root, "mcp.json"));
   const disabled = config?.disabledMcpServers ?? [];
-  if (config && (!object(config.mcpServers) || !Array.isArray(disabled))) uncertain = true;
+  if (config && Object.keys(config).length && (!object(config.mcpServers) ||
+      !Array.isArray(disabled) || disabled.some(name => typeof name !== "string"))) uncertain = true;
   for (const [name, item] of Object.entries(config?.mcpServers ?? {})) {
     if (!object(item)) { uncertain = true; continue; }
     const command = [item.command, ...(Array.isArray(item.args) ? item.args : [])].filter(v => typeof v === "string").join(" ");
     if (name.toLowerCase() === "synoframe" || alias.test(command)) {
       add("service", item.disabled === true || item.enabled === false ||
-        (Array.isArray(disabled) && disabled.includes(name)), /\bnpx\b/i.test(command));
+        (Array.isArray(disabled) && disabled.some(key => String(key).toLowerCase() === name.toLowerCase())), /\bnpx\b/i.test(command));
     }
   }
-  if (Array.isArray(disabled) && disabled.includes("synoframe") && !entries.length) uncertain = true;
+  if (Array.isArray(disabled) && disabled.some(key => String(key).toLowerCase() === "synoframe") && !entries.length) uncertain = true;
   const registry = read(join(root, "plugins", "installed_plugins.json"));
   if (registry && !object(registry.plugins)) uncertain = true;
   for (const [key, value] of Object.entries(registry?.plugins ?? {})) {

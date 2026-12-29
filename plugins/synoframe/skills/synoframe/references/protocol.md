@@ -17,13 +17,13 @@ synoframe_open_widget
      }
 synoframe_get_app_spec(sessionId, appId?)
 synoframe_get_capabilities (optional diagnostics)
-synoframe_generate(capability, prompt, parameters?)
+synoframe_generate(sessionId, capability, prompt, parameters?)
 synoframe_list_apps
 synoframe_get_app
-synoframe_get_dcapi_docs(expectedRevision, document?, query?, offset?)
+synoframe_get_dcapi_docs(sessionId, expectedRevision, document?, query?, offset?)
 synoframe_get_prompt_reference(section?, offset?)
 synoframe_download_app(appId, directory, source?)
-synoframe_create_app(appId, title, summary?)
+synoframe_create_app(sessionId, appId, title, summary?)
 synoframe_get_sync_status(appId)
 synoframe_get_workspace_config(sessionId, appId, expectedRecordId, expectedRevision, section?)
 synoframe_plan_workspace_config(sessionId, appId, expectedRecordId, expectedRevision, expectedCid, expectedEditingHash, action, ...fields)
@@ -41,7 +41,7 @@ synoframe_request_publish(appId, confirmed)
 
 With 0.3.5, the initial 15-minute connection window becomes a two-hour renewable lease after the page negotiates an in-memory instance. A one-minute ping checks the authenticated stream. The absolute limit is 24 hours from creation. Only an explicit spec read waits for reconnection. The bridge rechecks a previously verified spec on reconnect. Read app and draft state separately. Never replay writes.
 
-For a browser panel, `synoframe_open_widget({"presentation":"browser"})` returns `browserUrl`, `sessionId`, `expiresAt` and `presentation`. The loopback panel consumes a single-use invitation from the URL fragment within 3 minutes. It relays the handshake to the configured workspace iframe. Application calls still use WebRTC. Only use the launch URL in the current host browser. A new launch needs a fresh invitation after expiry or reload.
+In WorkBuddy use only the browser panel. Other hosts can also use the native result above. For a browser panel, `synoframe_open_widget({"presentation":"browser"})` returns `browserUrl`, `sessionId`, `expiresAt` and `presentation`. The loopback panel consumes a single-use invitation from the URL fragment within 3 minutes. It relays the handshake to the configured workspace iframe. Application calls still use WebRTC. Only use the launch URL in the current host browser. A new launch needs a fresh invitation after expiry or reload.
 
 The optional `workspace` object in `synoframe_get_capabilities` identifies the widget resource, preferred panel and preview URL. These are presentation hints. The host controls placement. The preview URL carries no session and cannot attach a page to MCP.
 
@@ -102,3 +102,9 @@ Successful apply results include checkedAt (Unix milliseconds) and feedback with
 
 - Payment inspection includes checkedAt, reviewStatusAvailable and per-scene counts. Use reviewState and reviewLabel per package. Never collapse several packages into a single approval. Local placeholders in pendingLocal have checkStatus=0. A readback failure after acceptance preserves payment-review-awaiting-readback. If cacheUpdated is false, warn that the local list needs reconciliation. Never expose review contacts or full gateway responses.
 - Candidate, bound slot, preview.after and selection pricing have source (market or application), currency, status (listed, partial or unknown), summary, base and paths. A path tariff overrides the base rate. For a token quote of 2 input and 8 output per 1,000 Tokens, a request with 1,000 input and 500 output Tokens has an estimated 6 points before any other charges. Quotes are snapshots, not a reservation. An intervening change requires a fresh preview. Do not persist quotes in source code.
+
+## Restore preview
+
+A matching local draft can be reopened within the same live session. A new session cannot inherit the old port. The optional localPreviewAvailable flag indicates a matching unexpired handoff, not a visible render. A missing flag on an older page is unknown.
+
+When authorized to reconnect a preview to the workspace and the live spec reports previewRecovery.identicalLocalDraft = attach-without-write, verify a nonempty local draft, previewMode=local, unchanged record, no needsMerge or draftBehind and matching baseHash and remoteHash. Export source=draft to a clean directory, verify all source paths and bytes are unchanged, build there and use preview_app with buildId. Recheck status. With permission for the local draft sync, use sync_app once with this exact exported source list, expectedEditingHash, expectedCid, expectedRevision and previewMode=local. Omit initialization and merge flags. Check previewOnly=true, unchanged editingHash and previewState. No approval for sync, a mismatch or an older page means use only the verified standalone link and explain the remaining workspace step. Never repeat payments, submit a version or publish to restore a preview.

@@ -100,6 +100,26 @@ export async function checkEnvironment(root, depsFrom = root) {
   return {ready:true, node:process.versions.node, vite:vite.version, reused:project !== deps};
 }
 
+// Published MCP 0.3.8 serves the preview as provided. Insert before the SDK
+// reads its settings, only in the preview artifact, before hashing it.
+export function previewEntry(html) {
+  const boot = '<script>if(location.hostname==="127.0.0.1")Object.defineProperty(globalThis,"walletOpenType",{configurable:true,get(){return "iframe"},set(){}});</script>';
+  let at = 0;
+  // Look only at the prologue, never inside a comment or a later script string.
+  for (const tag of [/^<!doctype\s[^>]*>/i, /^<html(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/i, /^<head(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/i]) {
+    while (true) {
+      at += /^\s*/.exec(html.slice(at))[0].length;
+      if (!html.startsWith("<!--", at)) break;
+      const end = html.indexOf("-->", at + 4);
+      if (end < 0) throw Error("Incomplete preview HTML comment");
+      at = end + 3;
+    }
+    at += tag.exec(html.slice(at))?.[0].length ?? 0;
+  }
+  if (html.startsWith(boot, at)) return html;
+  return html.slice(0, at) + boot + html.slice(at);
+}
+
 export async function buildPreview(root, paths, depsFrom = root) {
   root = resolve(root);
   await directory(root);
@@ -166,6 +186,7 @@ export async function buildPreview(root, paths, depsFrom = root) {
         throw Error("Invalid or duplicate preview path: "+path);
       }
       publicNames.add(key);
+      if (path === "index.html") data = previewEntry(Buffer.from(data).toString("utf8"));
       if (publicNames.size > 2048 || (remaining -= Buffer.byteLength(data)) < 0) {
         throw Error("Preview exceeds MCP limits (2,048 files, 64 MiB)");
       }
