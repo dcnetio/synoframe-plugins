@@ -4,25 +4,22 @@ The local service uses MCP JSON-RPC over stdio with protocol version `2025-06-18
 
 ## Tool sequence
 
+With publicReference=true, use synoframe_get_app_spec({}) and synoframe_get_dcapi_docs({expectedRevision,document,query}) without a session for public references. Use the returned revision, never codeRevision. A publicOnly response with connected=false cannot establish page access. A reference-only release permits SDK lookups only. For private work use the sequence below. With connectionRecovery=true pass requirePage=true on live spec reads. If the invitation is unclaimed navigate the original browserUrl including the fragment in the right panel. A pending handshake needs the original page to load and local WebRTC to connect. Replace an expired invitation once.
+
+If list_apps reports loginIssue=dc_init_failed, call synoframe_list_apps({sessionId,retryConnection:true}) once. Poll only the list on that session. If still blocked check DC connectivity in the workspace. For wallet_unreachable check the wallet network. For database_unavailable check the application database. Only signed_in and a ready list can establish an empty account. Use appId and _id from the matched record, expectedRevision from the live spec, expectedEditingHash and expectedCid from the inspected editingHash and remoteRevision (including an empty string). Stop if syncBeforePlanning is true. Never guess IDs or prices.
+
 ```text
-synoframe_open_widget
-  -> structuredContent = {
-       type: "synoframe-local-session",
-       sessionId: string,
-       token: string,
-       webrtcDirect: "/ip4/.../udp/.../webrtc-direct/certhash/...",
-       expiresAt: number,
-       resourceUri: string,
-       agent?: "workbuddy" | "codex" | "dsh"
-     }
-synoframe_get_app_spec(sessionId, appId?)
-synoframe_get_capabilities (optional diagnostics)
+synoframe_get_capabilities() -> compare serverVersion with the installed Skill compatibility range
+synoframe_open_widget({presentation: "browser"})
+  -> structuredContent = { presentation: "browser", browserUrl: string, sessionId: string, expiresAt: number }
+synoframe_get_app_spec(sessionId, requirePage?, appId?)
+synoframe_list_apps(sessionId, retryConnection?)
 synoframe_generate(sessionId, capability, prompt, parameters?)
-synoframe_list_apps
 synoframe_get_app
 synoframe_get_dcapi_docs(sessionId, expectedRevision, document?, query?, offset?)
-synoframe_get_prompt_reference(section?, offset?)
+synoframe_get_prompt_reference(sessionId?, section?, offset?, expectedPromptDigest?)
 synoframe_download_app(appId, directory, source?)
+synoframe_check_app_id(sessionId, appId) -> status (available, taken, unknown), domainPreview, reserved=false
 synoframe_create_app(sessionId, appId, title, summary?)
 synoframe_get_sync_status(appId)
 synoframe_get_workspace_config(sessionId, appId, expectedRecordId, expectedRevision, section?)
@@ -41,15 +38,17 @@ synoframe_request_publish(appId, confirmed)
 
 With 0.3.5, the initial 15-minute connection window becomes a two-hour renewable lease after the page negotiates an in-memory instance. A one-minute ping checks the authenticated stream. The absolute limit is 24 hours from creation. Only an explicit spec read waits for reconnection. The bridge rechecks a previously verified spec on reconnect. Read app and draft state separately. Never replay writes.
 
-In WorkBuddy use only the browser panel. Other hosts can also use the native result above. For a browser panel, `synoframe_open_widget({"presentation":"browser"})` returns `browserUrl`, `sessionId`, `expiresAt` and `presentation`. The loopback panel consumes a single-use invitation from the URL fragment within 3 minutes. It relays the handshake to the configured workspace iframe. Application calls still use WebRTC. Only use the launch URL in the current host browser. A new launch needs a fresh invitation after expiry or reload.
+Use one browser panel for the workspace and wallet in all hosts. If a proxy hides the host name, the tool may offer an optional `agent` argument. Pass the known platform (`workbuddy`, `codex` or `dsh`) only when supported. It labels this preview and grants no permissions. The loopback panel consumes a single-use invitation from the URL fragment within 3 minutes. It relays the handshake to the configured workspace iframe. Application calls still use WebRTC. Only use the launch URL in the current host browser. A new launch needs a fresh invitation after expiry or reload.
 
-The optional `workspace` object in `synoframe_get_capabilities` identifies the widget resource, preferred panel and preview URL. These are presentation hints. The host controls placement. The preview URL carries no session and cannot attach a page to MCP.
+The optional `workspace` object in `synoframe_get_capabilities` identifies the presentation, preferred panel and preview URL. A widget resource can trigger a duplicate chat view. See [stale connector recovery](host-install.md#stale-connector). These are presentation hints. The host controls placement. For WorkBuddy use its built-in browser. The standalone helper emits a temporary panelUrl, accepts the visible tab code on stdin or through the [background task input](host-install.md#task-input) and then delivers the invitation to that tab only. See [WorkBuddy handoff](host-install.md#workbuddy-临时连接). The preview URL carries no session and cannot attach a page to MCP.
 
 Pass the sessionId from this conversation on every page operation. Starting with 0.3.2, create, sync, version submission, publication review and media preparation require it. Legacy reads without an ID can resolve only one unexpired session, counting waiting panels. SESSION_REQUIRED indicates a missing or invalid selection. Older servers may silently choose another panel. Never rely on this fallback.
 
-For existing apps, read `synoframe_list_apps` in the selected session. A current spec confirms connectivity only. loginState can be restoring, signed_in, signed_out or unavailable. appListState can be loading, ready, incomplete or unavailable. The 0.3.6 page can answer spec and DCAPI queries before the editor finishes loading. During startup a list may return workspaceLoading=true, loginState=restoring, appListState=loading and an empty placeholder. Retry that read later. Only ready with hasMore=false describes a complete list. currentAppId is an optional editor hint checked against the route and account list. A null or missing value gives no selection. Do not infer an account or active app from old responses without these fields. Verify a known target by appId, then compare its record ID and sync status with this conversation before editing.
+For an ID-only check use the connected page, without sign-in or list_apps. Never send a creation request as a probe. Check for createApp.checkAppId in the live spec first.
 
-Use `sessionId` explicitly. The tools above are alternatives selected by task. A spec manifest is available before app creation. Read SDK pages with the manifest revision. A `SPEC_CHANGED` error requires a fresh manifest. On `WIDGET_OUTDATED` reopen the widget from the latest build. If `deployment` is `unverified` the page could not check the public build marker. Read-only investigation can continue. Creation, sync, version submission and publication requests fail with `DEPLOYMENT_UNVERIFIED` until the marker is reachable. On `SDK_REFERENCE_UNAVAILABLE` verify deployment and retry the document query. The page already retries once and only caches verified content. The optional prompt tool has its own version and requires no compatibility revision.
+When opening the workspace or starting or resuming app work, read `synoframe_list_apps` in the selected session. Confirmed signed_out can include `loginRequired=true` and a plain-text `loginMessage`. Older pages may only send signed_out. For new apps offer 跳过登录，先生成 in chat and follow the local draft instructions. loginScope=workspace and localDraftOption describe the boundary. Only prompt for sign-in for publication and account operations. During manual wallet verification, loginState is restoring and loginInProgress can be true. If loginCancelled is true, stop polling and respect cancellation. When signed in, accountEpoch is an optional page-local counter. A change within this session invalidates the previous target and approvals. Never use this counter as an identity or compare it across sessions. Pause account actions until a fresh list read verifies signed_in. A protected tool can also report LOGIN_REQUIRED. Never request credentials in chat. Public documentation needs no login. Only a live page read confirms connectivity. loginState can be restoring, signed_in, signed_out or unavailable. appListState can be loading, ready, incomplete or unavailable. The 0.3.6 page can answer spec and DCAPI queries before the editor finishes loading. During startup a list may return workspaceLoading=true, loginState=restoring, appListState=loading and an empty placeholder. Retry that read later. Only ready with hasMore=false describes a complete list. currentAppId is an optional editor hint checked against the route and account list. A null or missing value gives no selection. Do not infer an account or active app from old responses without these fields. Verify a known target by appId, then compare its record ID and sync status with this conversation before editing.
+
+Use `sessionId` explicitly. The tools above are alternatives selected by task. A spec manifest is available before app creation. Read SDK pages with the manifest revision. A `SPEC_CHANGED` error requires a fresh manifest. On `WIDGET_OUTDATED` reopen the widget from the latest build. If `deployment` is `unverified` the page could not check the public build marker. Read-only investigation can continue. Creation, sync, version submission and publication requests fail with `DEPLOYMENT_UNVERIFIED` until the marker is reachable. On `SDK_REFERENCE_UNAVAILABLE` verify deployment and retry the document query. The page already retries once and only caches verified content. The optional prompt tool has its own version and requires no compatibility revision. With publicBlueprint=true omit sessionId to read the published index, then pass expectedPromptDigest for public sections. Page reads use sessionId without the digest to check DC. A release snapshot is not a live DC check. Both are optional examples only.
 
 The workspace manages a local blueprint for MCP-created apps. `blueprintStatus` is `pending` on creation and `ready` after validated files are saved and read back successfully. `preserved` leaves a native blueprint intact. If `unavailable` is returned, report the local storage issue and retain the successful creation or sync result. Never repeat a creation to repair metadata. The marker and draft belong to the current browser storage. A verified source submission can carry a minimal app ID and title alongside the source map so another workspace can restore the local marker on first open. Reading version history never creates that marker.
 
@@ -83,18 +82,36 @@ The page is the authority for signed-in user state, application permissions, sou
 
 ## Workspace configuration from 0.3.3
 
-Use section `all`, `themes`, `services` or `payments`. Requires a current workspace and the signed-in application's theme author. If syncBeforePlanning is true the page inspected a verified remote source without saving it. Reconcile and sync the draft before planning. Plan arguments are flat. A plan is private to the session and expires in five minutes. Apply accepts no edits. Re-read on conflict or uncertain outcome. Allow a new confirmation only after checking actual state.
+Use section `all`, `themes`, `services`, `managers` or `payments`. Requires a current workspace and the signed-in application's theme author. If syncBeforePlanning is true the page inspected a verified remote source without saving it. Reconcile and sync the draft before planning. Plan arguments are flat. A plan is private to the session and expires in five minutes. Apply accepts no edits. Re-read on conflict or uncertain outcome. Allow a new confirmation only after checking actual state.
 
 | Action | Additional fields | Impact |
 | --- | --- | --- |
+| grantManager | pubkey, managerScope, theme only for scope theme | Add one administrator after approval. See [Manager access](#manager-access). |
 | initializeThemes | None | All declared themes, including interactions, managed roles, ledger and access where shown. New or unregistered stores seed missing keys only. Do not promise selected-row import. DC operations can partially succeed. |
 | selectService | key, candidateId | Model or third-party slot and one returned candidate. For market choices match capability type. An application service with unverified capability needs user verification. Saves draft protocol and binding, without a model call. |
 | createPriceTheme | scene, suffix | For type 5 only. Creates a new shared DC price store with public read and owner administration. No items or prices are set. |
 | savePaymentDraft | scene, name, purpose, amountCents, optional draftId for edits | Same-browser unsubmitted package. Use positive integer minor units. 19.90 CNY is 1990. Type 1 also requires a service theme, validDays and total (0 unlimited). Type 2 needs no extras. Type 4 needs validDays and level 1–3. Type 5 needs a price theme and the amount means a ceiling. |
+| submitNewPayment | Same as savePaymentDraft without draftId | One preview covers local save, ledger, access and review submission. On explicit approval save and submit once. Never use it for an existing draft. |
 | submitPayment | scene, draftId | Separate review request. Explain ledger permissions, gateway administration for type 1 and public read plus platform administration for type 4. Only simple new drafts. Use the detail page for existing VIP stores, custom rights, screenshots or replacement packages. |
 | bindPayment | scene | After approval, save the application ID to the declared payment scene in the source draft. No package ID is pinned. |
 
+When developing a signed-in target with source, inspect section=all on resume, after a source sync and before publication. A sync receipt includes configuration. Use its appId, expectedRecordId and expectedRevision with the same sessionId. Follow guidance.steps as suggestions. For each action pass only the action and relevant inputs from the table. fields lists required inputs. Reuse the user's choices. Ask in chat to approve a specific preview and apply that plan yourself, then read again. Never batch consent. A read-only task ends before apply.
+
+- If guidance is absent, derive steps from the inspected data. Check entities.schemaMatches, interactions.exists and authorizationReady where available. Unknown means unverified. Skip completed setup. For unbound service slots verify compatibility and tariffs. For an empty scene verify type-specific prerequisites and current priceThemes or serviceThemes. Do not invent themes. Never act on debug or mismatchedApp scenes.
+- On syncRequired, reconcile and obtain authorization for sync first. On unavailable, verifyScene, verifyDraft, needsServiceTheme or noCandidate explain the specific prerequisite. A list with no steps cannot certify production readiness. Recheck required bindings and real service permissions.
+- Check both the live workspaceConfig.actions and the MCP plan schema for submitNewPayment. If unavailable, first save a confirmed draft, then preview and confirm submitPayment separately. After approval inspect again and offer bindPayment if unbound. Do not submit a second time on a delayed receipt.
+
 Payment checkStatus values are -1 draft, 1 pending, 2 approved, 3 rejected. A bound scene alone does not prove approval. If reviewStatusAvailable is false, reviewUncertain is true, or a receipt is awaiting readback, verify in the payment page before any further submission. Never solicit or send credentials. Do not treat an unavailable service list as proof that no services exist.
+
+## Manager access
+
+1. 仅主题作者在工作台发起。核实当前会话、应用 ID 和记录。实时规范和工具都支持 grantManager 时，使用 get_workspace_config 的 section=managers。只给相关应用一次简短提示，可跳过。已有管理员不重复催促。用户明确要加另一人时继续。不要因为登录、仅查询或看见一个地址就写权限。
+2. 直接告诉开发者「请让要成为管理员的人登录『应用名』（应用 ID），在个人中心 → 账户信息，复制『DC地址（我的公钥）』发给你。请把完整地址粘贴到这里。不要发主账号 pubkey、助记词、私钥、验证码或密码。」同一个人在不同应用的公钥可能不同。开发者本人也可用目标应用里的登录身份。避免复制 SynoFrame 账号地址。只使用用户明确提供的公钥，不从代码、历史记录、联系人或网页推测。
+3. 用户给出地址后按原样传 pubkey，先调用 get_workspace_config(section=managers, pubkey)。读取 managers.scopes，仅使用 ready=true 且可核实的项。主题未就绪时先单独预演并确认 initializeThemes，再重读。已有 permission=4 时先检查配套权限。ledgerMissing 表示缺少当前订单账本，先核对初始化。accessConflict、unavailable、未知结果、已有其他角色或授权受限时停止该项，分别报告已核实与未核实的权限。地址格式错误、主账号或未查到账号时引导从目标应用重新复制。链上能查到子账号不能证明来源应用或持有人。
+4. 从用户意图匹配一个 managerScope。managed 表示业务后台，包含授权主题、受管业务主题和适用的订单账本。theme 仅限单个普通数据主题，额外传该项完整 theme。board 是留言板，inbox 是客服留言，audit 是客服对话，含对应私密历史及新增记录。三者独立。除 theme 外禁止额外传 theme。不得默认全选、改已有权限或把后台授权当成客服权限。没有匹配项时说明缺少的声明或管理入口，按用户需求完善应用，不自行编造主题。
+5. 预演 grantManager，用预演中的应用、脱敏地址、权限范围及影响请开发者明确确认地址来自该应用且同意授权。不得把粘贴地址视为确认。确认后立即调用 apply_workspace_config 并按原 pubkey 回读 managers。不要把完整公钥写入源码或个人名册输出。部分失败仅报告已核实的权限，不重放写入。引导对方用原账号重新进入应用，核对相应功能。主题权限不保证应用已有管理界面。授权不等于发布。
+6. 对留言板、客服留言、客服对话分别回读记录权限与 followUp。记录权限为 4 且 followUp.writable 为真才说明两项都已生效。旧版未返回跟进权限时只说明记录权限，不推断跟进状态。仅当 followUpMissing=true 时，可用原地址、原范围重新预演 grantManager，核对 followUpOnly=true 且 affected 仅有对应跟进状态库，向开发者说明“已能查看记录，还缺标记处理进度的权限。是否只补齐跟进权限？”得到本次明确确认后执行一次并回查。不要重复写入记录权限。仍未核实时停止，保留已核实结果。
+7. 应用尚未发布时，可使用确认有效的同一 appId 预览登录。若无法登录，先完成其他工作，记录待办，允许用户首次发布后再设置。accountRouteDeclared 为真时核对实际路由，可提供该应用的 #/dc-account 链接。链接仅限用户可访问的可信应用地址，勿发送 MCP 邀请或指向开发者本机的链接给异地管理员。旧应用缺少入口时，按[工程约定](project-format.md#account-panel)补齐，勿承诺尚未验证的入口。
 
 ## Configuration feedback from 0.3.4
 

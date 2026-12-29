@@ -3,13 +3,38 @@
   "owner": {
     "name": "SynoFrame"
   },
-  "description": "免购服务器，对话开发应用。免费一键部署、接入支付和 AI 模型。注册即赠 10 GB 云空间，免费使用 5 年",
+  "description": "用对话开发网站和 AI 应用，支持支付接入、模型接入和本机预览。一键发布到去中心化云，使用默认链接无需自购服务器、域名或 SSL 证书。",
   "plugins": [
     {
       "name": "synoframe",
-      "description": "免购服务器，对话开发应用。免费一键部署、接入支付和 AI 模型。注册即赠 10 GB 云空间，免费使用 5 年",
-      "version": "0.3.9",
-      "source": "./plugins/synoframe"
+      "version": "0.3.18",
+      "source": "./plugins/synoframe",
+      "author": {
+        "name": "SynoFrame"
+      },
+      "homepage": "https://synoframe.com/",
+      "description": "用对话开发网站和 AI 应用，支持支付接入、模型接入和本机预览。一键发布到去中心化云，使用默认链接无需自购服务器、域名或 SSL 证书。",
+      "category": "开发工具",
+      "keywords": [
+        "应用开发",
+        "网站开发",
+        "AI应用",
+        "一键发布",
+        "一键部署",
+        "部署功能",
+        "支付接入",
+        "模型接入",
+        "域名证书",
+        "SSL证书",
+        "去中心",
+        "去中心化",
+        "免服务器",
+        "本地预览",
+        "DCAPI",
+        "MCP"
+      ],
+      "repository": "https://github.com/dcnetio/synoframe-plugins",
+      "description_en": "Build websites and AI apps in chat, integrate payments and AI models, preview locally and deploy in one click to a decentralized cloud. The hosted link includes a domain and SSL certificate."
     }
   ]
 }
