@@ -88,16 +88,30 @@ export async function checkEnvironment(root, depsFrom = root) {
   if (!installed) return {ready:false, reason:"missing-node-modules"};
   if (!installed.isDirectory()) return {ready:false, reason:"invalid-node-modules"};
   const required = new Set(["typescript","vite","react","react-dom"]);
-  for (const name of ["web-dc-api","@vitejs/plugin-react","tailwindcss","postcss","autoprefixer","react-router-dom"]) {
-    if (manifest.dependencies?.[name] || manifest.devDependencies?.[name]) required.add(name);
+  const reactPackages = ["react","react-dom","react-is","@types/react","@types/react-dom","lucide-react","react-router-dom"];
+  const declared = name => manifest.dependencies?.[name] ?? manifest.devDependencies?.[name];
+  for (const name of [...reactPackages,"web-dc-api","@vitejs/plugin-react","tailwindcss","postcss","autoprefixer"]) {
+    if (declared(name)) required.add(name);
   }
-  const missing = [];
+  const missing = [], versions = {};
   for (const name of required) {
-    if (!await readManifest(modules, name + "/package.json")) missing.push(name);
+    const data = await readManifest(modules, name + "/package.json");
+    if (!data) missing.push(name);
+    else if (name === "vite" || reactPackages.includes(name)) versions[name] = JSON.parse(data).version;
   }
   if (missing.length) return {ready:false, reason:"missing-packages", missing};
-  const vite = JSON.parse((await readManifest(modules, "vite/package.json")).toString("utf8"));
-  return {ready:true, node:process.versions.node, vite:vite.version, reused:project !== deps};
+  // A matching manifest or lockfile does not guarantee a fresh installation.
+  for (const name of reactPackages) {
+    const actual = versions[name];
+    const expected = /^\d+\.\d+\.\d+$/.test(declared(name)) ? declared(name) : undefined;
+    if (expected && actual !== expected) {
+      return {ready:false, reason:"version-mismatch", name, expected, actual};
+    }
+    if (name === "react-dom" && (!versions.react || actual !== versions.react)) {
+      return {ready:false, reason:"version-mismatch", name, expected:versions.react, actual};
+    }
+  }
+  return {ready:true, node:process.versions.node, vite:versions.vite, reused:project !== deps};
 }
 
 // Published MCP 0.3.8 serves the preview as provided. Insert before the SDK

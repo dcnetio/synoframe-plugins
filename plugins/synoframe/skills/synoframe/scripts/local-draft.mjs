@@ -10,8 +10,8 @@ const entry = "src/App.tsx";
 const packageJson = {
   name:"synoframe-local", private:true, type:"module",
   scripts:{build:"vite build", preview:"vite preview --host 127.0.0.1"},
-  dependencies:{react:"^19.2.0","react-dom":"^19.2.0","react-router-dom":"^7.7.0"},
-  devDependencies:{vite:"^6.3.5",typescript:"^5.3.3"},
+  dependencies:{react:"19.3.1","react-dom":"19.3.1","react-is":"19.3.1","react-router-dom":"7.18.8"},
+  devDependencies:{vite:"6.4.6",typescript:"6.0.3","@types/react":"19.3.4","@types/react-dom":"19.3.0"},
 };
 const shell = {
   "package.json":JSON.stringify(packageJson,null,2),
