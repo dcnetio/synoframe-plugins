@@ -64,10 +64,15 @@ async function readManifest(root, name) {
 // Read-only preflight. No npm calls, configuration imports or project code.
 // An explicit previous export is useful after download_app creates a new
 // empty folder for the same application. Never search unrelated projects.
-export async function checkEnvironment(root, depsFrom = root) {
+export async function checkEnvironment(root, depsFrom = root, { allDirect = false } = {}) {
   const project = resolve(root), deps = resolve(depsFrom);
   await directory(project);
   await directory(deps);
+  // npm may already have unpacked the top-level manifests while still writing
+  // transitive modules. Only the installer's own full check runs under its lock.
+  if (!allDirect && await lstat(join(deps, ".synoframe-install.lock")).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  })) return {ready:false, reason:"install-in-progress"};
   const pkg = await readManifest(project, "package.json");
   if (!pkg) return {ready:false, reason:"missing-package-json"};
   const manifest = JSON.parse(pkg.toString("utf8"));
@@ -87,21 +92,54 @@ export async function checkEnvironment(root, depsFrom = root) {
   });
   if (!installed) return {ready:false, reason:"missing-node-modules"};
   if (!installed.isDirectory()) return {ready:false, reason:"invalid-node-modules"};
-  const required = new Set(["typescript","vite","react","react-dom"]);
-  const reactPackages = ["react","react-dom","react-is","@types/react","@types/react-dom","lucide-react","react-router-dom"];
+  const checked = new Set(["typescript","vite","react","react-dom"]);
+  // A partial export can still build if unused starter libraries are absent.
+  // Vite resolves actual imports. The install planner audits every declared dependency.
+  const buildPackages = new Set(["react-is","@types/react","@types/react-dom","lucide-react","react-router-dom",
+    "web-dc-api","multiformats","@vitejs/plugin-react","tailwindcss","postcss","autoprefixer"]);
+  // Partial previews can omit unused UI packages, but must not reuse stale
+  // installations after a major upgrade (e.g. the v3 and v4 panel APIs).
+  const checkIfInstalled = new Set(["i18next","react-i18next","framer-motion","react-resizable-panels",
+    "antd","@ant-design/icons","@ant-design/v5-patch-for-react-19"]);
   const declared = name => manifest.dependencies?.[name] ?? manifest.devDependencies?.[name];
-  for (const name of [...reactPackages,"web-dc-api","@vitejs/plugin-react","tailwindcss","postcss","autoprefixer"]) {
-    if (declared(name)) required.add(name);
+  for (const name of Object.keys({...manifest.dependencies,...manifest.devDependencies})) {
+    if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i.test(name)) throw Error("Invalid dependency name");
+    if (allDirect || buildPackages.has(name) || checkIfInstalled.has(name)) checked.add(name);
   }
   const missing = [], versions = {};
-  for (const name of required) {
+  let sdk;
+  for (const name of checked) {
     const data = await readManifest(modules, name + "/package.json");
-    if (!data) missing.push(name);
-    else if (name === "vite" || reactPackages.includes(name)) versions[name] = JSON.parse(data).version;
+    if (!data) {
+      if (allDirect || !checkIfInstalled.has(name)) missing.push(name);
+    } else {
+      const pkg = JSON.parse(data);
+      versions[name] = pkg.version;
+      if (name === "web-dc-api") sdk = pkg;
+    }
+  }
+  // After an interrupted npm extraction the manifest may precede the actual
+  // browser module or declarations. Inspect paths without executing the package.
+  if (sdk && (!/^\d+\.\d+\.\d+$/.test(declared("web-dc-api")) || sdk.version === declared("web-dc-api"))) {
+    const entry = sdk.exports?.["."] ?? sdk.exports;
+    const runtime = typeof entry === "string" ? entry :
+      entry?.import?.default ?? entry?.import ?? sdk.module ?? entry?.default ?? sdk.main;
+    const types = entry?.import?.types ?? entry?.types ?? sdk.types ?? sdk.typings;
+    for (const [field, value] of [["runtime", runtime], ["types", types]]) {
+      const path = typeof value === "string" && value.replace(/^\.\//,"");
+      if (!path || !/^[\w./-]+$/.test(path) || path.split("/").some(part => !part || part.startsWith("."))) {
+        return {ready:false, reason:"incomplete-sdk", field};
+      }
+      const info = await lstat(join(modules,"web-dc-api",path)).catch(error=>{
+        if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+      });
+      if (!info?.isFile() || !info.size) return {ready:false, reason:"incomplete-sdk", field};
+    }
   }
   if (missing.length) return {ready:false, reason:"missing-packages", missing};
   // A matching manifest or lockfile does not guarantee a fresh installation.
-  for (const name of reactPackages) {
+  for (const name of checked) {
+    if (!Object.hasOwn(versions, name)) continue;
     const actual = versions[name];
     const expected = /^\d+\.\d+\.\d+$/.test(declared(name)) ? declared(name) : undefined;
     if (expected && actual !== expected) {
@@ -109,6 +147,20 @@ export async function checkEnvironment(root, depsFrom = root) {
     }
     if (name === "react-dom" && (!versions.react || actual !== versions.react)) {
       return {ready:false, reason:"version-mismatch", name, expected:versions.react, actual};
+    }
+  }
+  // npm may hoist dag-pb or nest it under a UnixFS dependency. A stale
+  // codec can break reads even when the SDK and root multiformats match.
+  const codec = "@ipld/dag-pb";
+  const rule = manifest.overrides?.[codec];
+  const pin = typeof rule === "string" ? rule : rule?.["."];
+  if (sdk && /^\d+\.\d+\.\d+$/.test(pin)) {
+    for (const parent of ["", "web-dc-api", "@helia/unixfs", "ipfs-unixfs-importer", "ipfs-unixfs-exporter"]) {
+      const base = parent ? join(modules, parent, "node_modules") : modules;
+      const data = await readManifest(base, codec + "/package.json");
+      if (!data) continue;
+      const actual = JSON.parse(data).version;
+      if (actual !== pin) return {ready:false, reason:"version-mismatch", name:codec, expected:pin, actual};
     }
   }
   return {ready:true, node:process.versions.node, vite:versions.vite, reused:project !== deps};
