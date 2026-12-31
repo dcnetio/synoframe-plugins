@@ -1,5 +1,5 @@
 // A host-local React draft. No MCP session, credentials, account ID or network.
-// Copy only explicitly reviewed UI files to a fresh prepare_app export.
+// Copy only explicitly reviewed source and data declarations to a fresh export.
 import { lstat, mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,7 +9,7 @@ const blank = "export default function App() { return null; }";
 const entry = "src/App.tsx";
 const packageJson = {
   name:"synoframe-local", private:true, type:"module",
-  scripts:{build:"vite build", preview:"vite preview --host 127.0.0.1"},
+  scripts:{build:"vite build", postbuild:'node -e "console.log(\'SynoFrame 本机构建完成。请在后台检查首屏和关键交互，保留右侧工作台。可见测试前先在聊天说明开发尚未完成和正在检查的项目。构建成功不证明已接入云端。开发规范及 DCAPI 文档无需登录，请核对实际服务代码、配置读取和待配置状态。除明确仅本机外，请切回工作台，调用 synoframe_list_apps 检查账号。请在聊天说明必须登录 SynoFrame 并完成环境配置，否则部分功能无法正常使用。登录后接续同步草稿和预览，检查配置。\')"', preview:"vite preview --host 127.0.0.1"},
   dependencies:{react:"19.3.1","react-dom":"19.3.1","react-is":"19.3.1","react-router-dom":"7.18.8"},
   devDependencies:{vite:"6.4.6",typescript:"6.0.3","@types/react":"19.3.4","@types/react-dom":"19.3.0"},
 };
@@ -35,6 +35,40 @@ async function textFile(root,name,budget) {
   return bytes;
 }
 
+// Keep these paths aligned with the public workspace contract. Account and
+// service binding files are merged separately against the fresh real export.
+export function portableDraftPath(name) {
+  return typeof name === "string" &&
+    (name===entry || /^src\/(?:app|services)\/.+\.(?:[jt]sx?|css|svg|json)$/.test(name) ||
+      /^src\/entities\/[A-Z]\w*\.entity\.ts$/.test(name) || /^src\/scripts\/init_keyvalue_[\w-]+\.json$/.test(name)) &&
+    !/[\\:\x00-\x1f]/.test(name) && !name.split("/").some(part=>!part || part.startsWith(".") ||
+      ["node_modules","dist","__proto__"].includes(part.toLowerCase()) || /[. ]$/.test(part) ||
+      /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
+}
+
+async function existingTarget(root,name) {
+  let parent=root;
+  const parts=name.split("/");
+  for(const [index,part] of parts.entries()) {
+    const names=await readdir(parent);
+    if(names.some(value=>value.toLowerCase()===part.toLowerCase() && value!==part))
+      throw Error("Conflicting destination path: "+name);
+    if(!names.includes(part)) return undefined;
+    parent=join(parent,part);
+    if(index<parts.length-1) await directory(parent);
+  }
+  return textFile(root,name,8<<20);
+}
+
+async function makeParents(root,name) {
+  let parent=root;
+  for(const part of name.split("/").slice(0,-1)) {
+    parent=join(parent,part);
+    try { await mkdir(parent); } catch(error) { if(error.code!=="EEXIST") throw error; }
+    await directory(parent);
+  }
+}
+
 export async function initDraft(path) {
   const root=resolve(path);
   await mkdir(root,{recursive:true});
@@ -44,7 +78,11 @@ export async function initDraft(path) {
   await mkdir(join(root,"src/app"));
   for(const [file,content] of Object.entries(shell)) await writeFile(join(root,file),content,{flag:"wx"});
   await writeFile(join(root,marker),JSON.stringify({format:"synoframe-local-v1"}),{flag:"wx"});
-  return {localOnly:true,status:"local-starter",directory:root,entry,paths:Object.keys(shell)};
+  return {localOnly:true,status:"local-starter",directory:root,entry,paths:Object.keys(shell),
+    dcapiImplementation:"not_verified",rulesRequireLogin:false,
+    workspace:{verified:false,requiresHostBrowser:true,
+      nextStep:"若尚未核实当前任务右栏，先加载宿主内置浏览器技能并实际展开 SynoFrame。此脚本只创建文件，不能打开宿主右栏。没有浏览器调用时必须立即补做，勿等依赖安装或构建。"},
+    nextStep:"先编写界面，依赖清单确定后用 install-dependencies.mjs start 后台安装，保留 taskId 继续写代码，首次编译或运行前用 status 检查。宿主不支持后台时到编译前再安装。此入口尚未接入 DCAPI。无需登录即可读取公开规范和 guide/types，按需求实现服务调用与待配置状态。页面握手也无需登录，应并行恢复。不要把本机构建成功报告为云端功能已经可用。"};
 }
 
 export async function transferDraft(path,exportDir,paths) {
@@ -52,14 +90,19 @@ export async function transferDraft(path,exportDir,paths) {
   await directory(root);
   await directory(dest);
   if(JSON.parse(await textFile(root,marker,1024)).format!=="synoframe-local-v1") throw Error("Unknown draft");
-  if(!paths.includes(entry)) throw Error("Include src/App.tsx");
-  const files=new Map(), seen=new Set();
+  if(!Array.isArray(paths) || !paths.includes(entry)) throw Error("Include src/App.tsx");
+  const files=new Map(), seen=new Set(), spelling=new Map();
   let budget=8<<20;
   for(const name of paths) {
-    if((name!==entry && !/^src\/app\/.+\.(?:[jt]sx?|css|svg|json)$/.test(name)) ||
-      /[\\:\x00-\x1f]/.test(name) || name.split("/").some(part=>!part || part.startsWith(".") ||
-        ["node_modules","dist","__proto__"].includes(part.toLowerCase()) || /[. ]$/.test(part)) ||
-      seen.has(name.toLowerCase())) throw Error("Invalid or duplicate draft path");
+    if(!portableDraftPath(name) || [...seen].some(value=>value===name.toLowerCase() ||
+      value.startsWith(name.toLowerCase()+"/") || name.toLowerCase().startsWith(value+"/")))
+      throw Error("Invalid or duplicate draft path");
+    const parts=name.split("/");
+    for(let count=1;count<=parts.length;count++) {
+      const part=parts.slice(0,count).join("/"), key=part.toLowerCase();
+      if(spelling.has(key) && spelling.get(key)!==part) throw Error("Conflicting draft path case");
+      spelling.set(key,part);
+    }
     seen.add(name.toLowerCase());
     const data=await textFile(root,name,budget);
     budget-=data.length;
@@ -69,20 +112,29 @@ export async function transferDraft(path,exportDir,paths) {
     throw Error("Implement the local app first");
   // Never replace the workspace entry, identity or binding files.
   for(const file of ["config/config.json","src/contexts/DCContext.tsx"]) await textFile(dest,file,8<<20);
-  if((await readdir(join(dest,"src"))).some(f=>f.toLowerCase()==="app")) throw Error("Fresh export required");
   const file=join(dest,entry);
   const stat=await lstat(file);
   if(!stat.isFile() || stat.nlink!==1 || stat.size>1024) throw Error("Fresh export required");
+  // Resolve all known collisions before changing App or writing any new file.
+  // Reuse identical files, including those left by an interrupted transfer.
+  // Differing files need a reviewed merge and must never be overwritten.
+  const reusedPaths=[];
+  for(const [name,data] of files) {
+    if(name===entry) continue;
+    const previous=await existingTarget(dest,name);
+    if(previous===undefined) continue;
+    if(!previous.equals(data)) throw Error("Review and merge destination file first: "+name);
+    reusedPaths.push(name);
+  }
   const handle=await open(file,"r+");
   try {
     const current=await handle.stat();
     if(current.ino!==stat.ino || current.dev!==stat.dev || (await handle.readFile("utf8")).trim()!==blank)
       throw Error("Fresh export required");
     if(files.size>1) {
-      await mkdir(join(dest,"src/app"));
       for(const [name,data] of files) {
-        if(name===entry) continue;
-        await mkdir(dirname(join(dest,name)),{recursive:true});
+        if(name===entry || reusedPaths.includes(name)) continue;
+        await makeParents(dest,name);
         await writeFile(join(dest,name),data,{flag:"wx"});
       }
     }
@@ -94,12 +146,14 @@ export async function transferDraft(path,exportDir,paths) {
       offset+=bytesWritten;
     }
   } finally { await handle.close(); }
-  return {status:"copied-locally",paths:[...files.keys()],synced:false,published:false};
+  return {status:"copied-locally",paths:[...files.keys()],reusedPaths,synced:false,published:false,
+    dcapiImplementation:"not_verified",
+    nextStep:"保留正式身份、上下文及配置，逐项接入原有 DCAPI 服务调用并合并依赖。执行工作台校验、构建和已授权的同步，不能把文件复制报告为云端功能已验证。"};
 }
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const [mode,root,dest,...paths]=process.argv.slice(2);
   if(mode==="init" && root && !dest) console.log(JSON.stringify(await initDraft(root)));
   else if(mode==="transfer" && root && dest) console.log(JSON.stringify(await transferDraft(root,dest,paths)));
-  else throw Error("Usage: local-draft.mjs init EMPTY_DIR | transfer LOCAL_DIR FRESH_EXPORT src/App.tsx [src/app/...]");
+  else throw Error("Usage: local-draft.mjs init EMPTY_DIR | transfer LOCAL_DIR FRESH_EXPORT src/App.tsx [reviewed source, entity and seed paths]");
 }

@@ -1,6 +1,6 @@
 {
   "name": "synoframe",
-  "version": "0.3.18",
+  "version": "0.3.20",
   "description": "用对话开发网站和 AI 应用，支持支付接入、模型接入和本机预览。一键发布到去中心化云，使用默认链接无需自购服务器、域名或 SSL 证书。",
   "author": {
     "name": "SynoFrame"

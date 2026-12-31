@@ -1,6 +1,8 @@
 // Run explicitly under the host's normal trusted-project build rules. Never
 // invoked by a web page or MCP. No installer, package scripts or server.
 import { createHash, randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { lstat, realpath, readFile, mkdir, writeFile, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -186,7 +188,191 @@ export function previewEntry(html) {
   return html.slice(0, at) + boot + html.slice(at);
 }
 
-export async function buildPreview(root, paths, depsFrom = root) {
+// Use only installed browsers, never discover a browser through a shell or
+// attach to a running user's profile. Windows commonly has Edge but no Chrome.
+export function browserCandidates(platform = process.platform, env = process.env) {
+  if (platform === "win32") {
+    const bases = [...new Set([env["ProgramFiles(x86)"], env.ProgramFiles, env.ProgramW6432, env.LOCALAPPDATA].filter(Boolean))];
+    return ["Microsoft/Edge/Application/msedge.exe","Google/Chrome/Application/chrome.exe"]
+      .flatMap(path => bases.map(base => join(base,path)));
+  }
+  if (platform === "darwin") return ["Google Chrome","Microsoft Edge","Chromium"]
+    .map(name => "/Applications/"+name+".app/Contents/MacOS/"+name);
+  return ["/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser","/usr/bin/microsoft-edge"];
+}
+
+// Runs inside the disposable page. Do not accept a single frame that
+// disappears while the app is loading, or placeholders marked as busy.
+function stablePaint(timeout) {
+  const start = performance.now();
+  let since;
+  return new Promise(resolve => {
+    function sample() {
+      const root = document.getElementById("root") || document.body;
+      const visible = document.readyState !== "loading" && root && [root,...root.querySelectorAll("*")].some(el => {
+        if (el.matches("script,style,noscript,template") || el.closest('[aria-busy="true"],[role="progressbar"]')) return false;
+        if (el.checkVisibility ? !el.checkVisibility({opacityProperty:true, visibilityProperty:true}) :
+            getComputedStyle(el).visibility !== "visible") return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 1 && r.height > 1 && r.bottom > 0 && r.right > 0 &&
+          r.top < innerHeight && r.left < innerWidth &&
+          (el.matches("img,svg,canvas,video,input,textarea,button") ||
+           Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim()));
+      });
+      const now = performance.now();
+      since = visible ? (since ?? now) : undefined;
+      if (visible && now - since >= 300) return resolve(true);
+      if (now - start >= timeout) return resolve(false);
+      setTimeout(sample, 100);
+    }
+    sample();
+  });
+}
+
+const testOrigin = "http://127.0.0.1:4173";
+const types = {html:"text/html; charset=utf-8", js:"text/javascript", mjs:"text/javascript",
+  css:"text/css", json:"application/json", svg:"image/svg+xml", wasm:"application/wasm"};
+
+// Fresh projects generally have no Playwright. Use a private pipe to a new
+// headless process, never expose a debugging port or navigate a user's tab.
+async function systemSmoke(exe, timeout, respond, stats) {
+  const profile = await mkdtemp(join(tmpdir(),"synoframe-check-"));
+  const child = spawn(exe, ["--headless","--no-first-run","--no-default-browser-check",
+    "--disable-extensions","--disable-background-networking","--disable-default-apps",
+    "--disable-background-timer-throttling","--disable-renderer-backgrounding",
+    ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
+    "--user-data-dir="+profile,"--no-startup-window","--remote-debugging-pipe"],
+    {cwd:profile,stdio:["ignore","ignore","ignore","pipe","pipe"],windowsHide:true});
+  const [input, output] = child.stdio.slice(3);
+  const closed = new Promise(resolve => child.once("close",resolve));
+  const pending = new Map();
+  let seq = 0, sessionId, buffer = "", stopped = false, navigating = false;
+  function stop() {
+    stopped = true;
+    for (const {reject} of pending.values()) reject(Error("headless-check-interrupted"));
+    pending.clear();
+  }
+  const timer = setTimeout(stop,timeout+6000);
+  child.once("error",stop).once("close",stop);
+  input.on("error",stop);
+  output.on("error",stop);
+  function send(method, params = {}) {
+    return new Promise((resolve,reject) => {
+      if (stopped) return reject(Error("browser-exited"));
+      const id = ++seq;
+      pending.set(id,{resolve,reject});
+      input.write(JSON.stringify({id,method,params,sessionId})+"\0");
+    });
+  }
+  output.setEncoding("utf8").on("data", chunk => {
+    if (stopped) return;
+    buffer += chunk;
+    let i;
+    while ((i = buffer.indexOf("\0")) !== -1) {
+      let msg;
+      try { msg = JSON.parse(buffer.slice(0,i)); } catch { return stop(); }
+      buffer = buffer.slice(i+1);
+      const reply = pending.get(msg.id);
+      if (reply) {
+        pending.delete(msg.id);
+        if (msg.error) reply.reject(Error("headless-command-failed"));
+        else reply.resolve(msg.result);
+      } else if (msg.sessionId === sessionId && msg.method === "Runtime.exceptionThrown") stats.errors++;
+      else if (msg.sessionId === sessionId && msg.method === "Fetch.requestPaused") {
+        const {requestId,request,resourceType} = msg.params;
+        const asset = respond(request.url,request.method,resourceType.toLowerCase());
+        const action = asset ? send("Fetch.fulfillRequest",{requestId,responseCode:200,
+          responseHeaders:[{name:"Content-Type",value:asset.contentType},
+            {name:"Content-Security-Policy",value:"sandbox allow-same-origin allow-scripts; frame-src 'none'; worker-src 'none'"}],
+          body:asset.body.toString("base64")}) :
+          send("Fetch.failRequest",{requestId,errorReason:"BlockedByClient"});
+        action.catch(stop);
+      }
+    }
+  });
+  try {
+    const {targetId} = await send("Target.createTarget",{url:"about:blank"});
+    ({sessionId} = await send("Target.attachToTarget",{targetId,flatten:true}));
+    await send("Network.enable");
+    await send("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+    await send("Fetch.enable");
+    await send("Runtime.enable");
+    navigating = true;
+    const nav = await send("Page.navigate",{url:testOrigin+"/"});
+    if (nav.errorText) throw Error("headless-navigation-failed");
+    const {result} = await send("Runtime.evaluate",{
+      expression:"("+stablePaint.toString()+")("+Number(timeout)+")",awaitPromise:true,returnByValue:true
+    });
+    if (typeof result?.value !== "boolean") throw Error("headless-evaluation-failed");
+    return result.value;
+  } catch (error) {
+    if (navigating) throw error;
+    return undefined; // Only try another browser if no app code was loaded.
+  } finally {
+    clearTimeout(timer);
+    stop();
+    if (child.exitCode === null && child.pid) child.kill();
+    await closed;
+    await rm(profile,{recursive:true,force:true,maxRetries:4});
+  }
+}
+
+// Only run explicitly for trusted projects. Render in memory so a candidate
+// build never replaces the MCP preview the user is looking at.
+export async function smokePreview(assets, modules, timeout = 8000, candidates = browserCandidates()) {
+  const stats = {blocked:0,errors:0,missing:0};
+  function respond(raw, method, type) {
+    let url,name;
+    try {
+      url = new URL(raw);
+      name = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1));
+    } catch { stats.missing++; return; }
+    if (url.origin !== testOrigin || method !== "GET") { stats.blocked++; return; }
+    if (!assets.has(name)) {
+      if (["document","script","stylesheet"].includes(type)) stats.missing++;
+      else if (name !== "favicon.ico") stats.blocked++;
+      return;
+    }
+    return {body:Buffer.from(assets.get(name)), contentType:types[name.split(".").pop()] || "application/octet-stream"};
+  }
+  let browser,rendered,watchdog;
+  try {
+    const {chromium} = await import(pathToFileURL(join(modules,"playwright/index.mjs")).href);
+    browser = await chromium.launch({headless:true,timeout:5000});
+  } catch { /* A normal app needs no browser dependency. */ }
+  try {
+    if (browser) {
+      const context = await browser.newContext({offline:true, serviceWorkers:"block", acceptDownloads:false});
+      await context.route("**/*", route => {
+        const r = route.request();
+        const asset = respond(r.url(),r.method(),r.resourceType());
+        return asset ? route.fulfill(asset) : route.abort();
+      });
+      const page = await context.newPage();
+      page.on("pageerror", () => stats.errors++);
+      await page.goto(testOrigin, {waitUntil:"domcontentloaded",timeout});
+      rendered = await Promise.race([page.evaluate(stablePaint,timeout),new Promise((_, reject) => {
+        watchdog = setTimeout(() => reject(Error("render-timeout")),timeout+1000);
+      })]);
+    } else {
+      for (const exe of candidates.filter(path => existsSync(path)).slice(0,2)) {
+        rendered = await systemSmoke(exe,timeout,respond,stats);
+        if (rendered !== undefined) break;
+      }
+      if (rendered === undefined) return {status:"unavailable", reason:"headless-browser-not-available"};
+    }
+  } catch {
+    // Do not print page content, credentials or browser diagnostics.
+    return {status:"inconclusive",reason:"headless-check-interrupted",...stats};
+  } finally {
+    clearTimeout(watchdog);
+    await browser?.close().catch(()=>{});
+  }
+  const status = stats.missing || stats.errors ? "failed" : rendered ? "rendered" : stats.blocked ? "inconclusive" : "failed";
+  return {status, engine:browser ? "playwright" : "system", ...stats};
+}
+
+export async function buildPreview(root, paths, depsFrom = root, {smoke = false, testOnly = false} = {}) {
   root = resolve(root);
   await directory(root);
   const files = new Map(), seen = new Set();
@@ -214,53 +400,69 @@ export async function buildPreview(root, paths, depsFrom = root) {
   const { default: ts } = await import(pathToFileURL(join(modules,"typescript/lib/typescript.js")).href);
   const { build } = await import(pathToFileURL(join(modules,"vite/dist/node/index.js")).href);
   const buildId = randomBytes(16).toString("hex");
-  const stage = await mkdtemp(join(await realpath(tmpdir()),"synoframe-vite-"));
+  const work = await mkdtemp(join(await realpath(tmpdir()),"synoframe-vite-"));
   const previous = process.cwd();
   try {
-    for (const [name,data] of files) {
-      await mkdir(dirname(join(stage,name)), {recursive:true});
-      await writeFile(join(stage,name), data);
-    }
-    await symlink(modules, join(stage,"node_modules"), process.platform==="win32" ? "junction" : "dir");
-    process.chdir(stage);
-    // Only use the staged project's trusted Vite/PostCSS configuration.
-    // Vite writes to memory so the release dist is never cleared or patched.
-    const result = await build({
-      root: stage, envFile:false, logLevel:"error", base:"/", publicDir:false,
-      resolve:{dedupe:["react","react-dom","react-router","react-router-dom"]},
-      esbuild:{ jsx:"automatic" },
-      build:{ write:false, sourcemap:false, manifest:false, ssrManifest:false, emptyOutDir:false },
-      plugins:[{
-        name:"synoframe-preview-locations", enforce:"pre",
-        transform(code,id) {
-          const name=relative(stage,id).split(sep).join("/");
-          if (!files.has(name) || !/\.[jt]sx$/.test(name)) return;
-          if (files.get(name).toString().replace(/^\uFEFF/,"")!==code) throw Error("JSX changed before location capture: "+name);
-          return locate(ts,name,code);
-        },
-      }],
-    });
-    const assets = new Map();
-    const publicNames = new Set();
-    let remaining = 64 << 20;
-    function asset(path, data) {
-      if (!path || /[\\:\0]/.test(path) || path.split("/").some(part => !part || part.startsWith(".")) ||
-          assets.has(path) || !/\.(html|m?js|css|json|webmanifest|wasm|svg|png|jpe?g|webp|gif|ico|avif|woff2?|ttf|otf|mp[34]|webm|ogg|wav)$/i.test(path))
-        throw Error("Unexpected output path: "+path);
-      const key = path.toLowerCase();
-      if (publicNames.has(key) || key.split("/").some(part=>["dist","node_modules","__proto__"].includes(part))) {
-        throw Error("Invalid or duplicate preview path: "+path);
+    // Each run starts from the same bytes, even if a plugin writes into
+    // the preview tree. Neither build clears or patches the user's dist.
+    async function compile(editable) {
+      const stage = join(work, editable ? "preview" : "release");
+      for (const [name,data] of files) {
+        await mkdir(dirname(join(stage,name)), {recursive:true});
+        await writeFile(join(stage,name), data);
       }
-      publicNames.add(key);
-      if (path === "index.html") data = previewEntry(Buffer.from(data).toString("utf8"));
-      if (publicNames.size > 2048 || (remaining -= Buffer.byteLength(data)) < 0) {
-        throw Error("Preview exceeds MCP limits (2,048 files, 64 MiB)");
+      await symlink(modules, join(stage,"node_modules"), process.platform==="win32" ? "junction" : "dir");
+      process.chdir(stage);
+      const result = await build({
+        root: stage, envFile:false, logLevel:"error", base:"/", publicDir:false,
+        resolve:{dedupe:["react","react-dom","react-router","react-router-dom"]},
+        esbuild:{ jsx:"automatic" },
+        build:{ write:false, sourcemap:false, manifest:false, ssrManifest:false, emptyOutDir:false },
+        plugins:editable ? [{
+          name:"synoframe-preview-locations", enforce:"pre",
+          transform(code,id) {
+            const name=relative(stage,id).split(sep).join("/");
+            if (!files.has(name) || !/\.[jt]sx$/.test(name)) return;
+            if (files.get(name).toString().replace(/^\uFEFF/,"")!==code) throw Error("JSX changed before location capture: "+name);
+            return locate(ts,name,code);
+          },
+        }] : [],
+      });
+      const assets = new Map();
+      const publicNames = new Set();
+      let remaining = 64 << 20;
+      function asset(path, data) {
+        if (!path || /[\\:\x00-\x1f?#]/.test(path) || path.split("/").some(part => !part || part.startsWith(".")) ||
+            assets.has(path) || !/\.(html|m?js|css|json|webmanifest|wasm|svg|png|jpe?g|webp|gif|ico|avif|woff2?|ttf|otf|mp[34]|webm|ogg|wav)$/i.test(path))
+          throw Error("Unexpected output path: "+path);
+        const key = path.toLowerCase();
+        if (publicNames.has(key) || key.split("/").some(part=>["dist","node_modules","__proto__"].includes(part))) {
+          throw Error("Invalid or duplicate preview path: "+path);
+        }
+        publicNames.add(key);
+        if (editable && path === "index.html") data = previewEntry(Buffer.from(data).toString("utf8"));
+        if (publicNames.size > 2048 || (remaining -= Buffer.byteLength(data)) < 0) {
+          throw Error("Preview exceeds MCP limits (2,048 files, 64 MiB)");
+        }
+        assets.set(path,data);
       }
-      assets.set(path,data);
+      for (const item of result.output) asset(item.fileName,item.type==="chunk"?item.code:item.source);
+      for (const [path,data] of files) if (path.startsWith("public/") && (!editable || path!=="public/sw.js")) asset(path.slice(7),data);
+      if (!assets.has("index.html")) throw Error("Missing preview entry");
+      return assets;
     }
-    for (const item of result.output) asset(item.fileName,item.type==="chunk"?item.code:item.source);
-    for (const [path,data] of files) if (path.startsWith("public/") && path!=="public/sw.js") asset(path.slice(7),data);
-    if (!assets.has("index.html")) throw Error("Missing preview entry");
+    // Never strip editor markers from
+    // minified JS or put the production bundle on the preview HTTP origin.
+    const assets = await compile(true);
+    const renderCheck = smoke || testOnly ? await smokePreview(assets, modules) : undefined;
+    if (renderCheck?.status === "failed") throw Error("PREVIEW_CHECK_FAILED: " + JSON.stringify(renderCheck));
+    if (testOnly) return {testOnly:true, renderCheck};
+    const release = await compile(false);
+    const entries = [...release].map(([name,data]) => [name,Buffer.byteLength(data)]);
+    const header = Buffer.from(JSON.stringify({digest,entries})+"\n");
+    if (header.length > 1<<20) throw Error("Release manifest too large");
+    const bundle = Buffer.concat([header,...[...release.values()].map(data=>Buffer.from(data))]);
+    const releaseDigest = createHash("sha256").update(bundle).digest("hex");
     const base=join(root,".synoframe-preview");
     await mkdir(base,{recursive:true});
     await directory(base);
@@ -271,22 +473,23 @@ export async function buildPreview(root, paths, depsFrom = root) {
       await writeFile(join(out,path),data,{flag:"wx"});
     }
     const hashes=Object.fromEntries([...assets].map(([name,data])=>[name,createHash("sha256").update(data).digest("hex")]));
-    await writeFile(join(out,".manifest.json"), JSON.stringify({digest,hashes}),{flag:"wx"});
-    return {buildId, paths:[...assets.keys()]};
+    await writeFile(join(out,".release.bin"), bundle,{flag:"wx"});
+    await writeFile(join(out,".manifest.json"), JSON.stringify({digest,hashes,releaseDigest}),{flag:"wx"});
+    return {buildId, paths:[...assets.keys()], releaseDigest, ...(renderCheck && {renderCheck})};
   } finally {
     process.chdir(previous);
-    await rm(stage,{recursive:true,force:true});
+    await rm(work,{recursive:true,force:true});
   }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const {values, positionals:[root,...paths]} = parseArgs({
-    options:{check:{type:"boolean"}, "deps-from":{type:"string"}},
+    options:{check:{type:"boolean"}, smoke:{type:"boolean"}, "test-only":{type:"boolean"}, "deps-from":{type:"string"}},
     allowPositionals:true, strict:true,
   });
-  if (!root || (!values.check && !paths.length)) throw Error("Usage: node build-preview.mjs [--check] [--deps-from PREVIOUS_EXPORT] -- EXPORT_DIR index.html package.json src/main.tsx ...");
+  if (!root || ([values.check,values.smoke,values["test-only"]].filter(Boolean).length > 1) || (!values.check && !paths.length)) throw Error("Usage: node build-preview.mjs [--check | --test-only | --smoke] [--deps-from PREVIOUS_EXPORT] -- EXPORT_DIR index.html package.json src/main.tsx ...");
   const result = values.check
     ? await checkEnvironment(root, values["deps-from"])
-    : await buildPreview(root, paths, values["deps-from"]);
+    : await buildPreview(root, paths, values["deps-from"], {smoke:values.smoke,testOnly:values["test-only"]});
   console.log(JSON.stringify(result));
 }

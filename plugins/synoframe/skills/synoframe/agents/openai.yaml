@@ -1,6 +1,6 @@
 interface:
   display_name: "SynoFrame"
-  short_description: "免登录生成和预览新应用，登录后一键发布。免购服务器，支持支付和 AI 模型接入。"
+  short_description: "未登录也能按 DCAPI 规范开发和预览应用，登录后可配置支付、接入 AI 模型并一键发布。免购服务器。"
   default_prompt: "用 $synoframe 打开工作台并检查连接。"
 policy:
   allow_implicit_invocation: true
