@@ -411,6 +411,8 @@ export async function backgroundStatus(path, taskId, cancel = false) {
   return state;
 }
 
+const installGuide = {key:"dependencies",message:"项目依赖还未准备好。我会检查安装任务、网络和版本要求。可以继续处理页面，构建和预览要等依赖就绪。"};
+
 async function worker(path, registry) {
   const taskId = randomBytes(16).toString("hex");
   const dir = jobDir(taskId);
@@ -444,7 +446,7 @@ async function worker(path, registry) {
     // Publish success only after the installer has released its lock.
     update({status:result.status, environment:result.environment, sdkBackup:result.sdkBackup}, true);
   } catch (error) {
-    update({status:"failed", error:error.message.split(":")[0].match(/^[A-Z_]+$/)?.[0] ?? "INSTALL_FAILED"}, true);
+    update({status:"failed", chatGuide:installGuide, error:error.message.split(":")[0].match(/^[A-Z_]+$/)?.[0] ?? "INSTALL_FAILED"}, true);
   } finally {
     clearInterval(timer);
   }
@@ -491,7 +493,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       else throw Error("INVALID_INSTALL_MODE");
     }
   } catch (error) {
-    console.error(JSON.stringify({ status: "failed", error: error.message }));
+    console.error(JSON.stringify({ status: "failed", error: error.message, chatGuide:installGuide }));
     process.exitCode = 1;
   }
 }

@@ -13,11 +13,11 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 
-export const skillVersion = "0.3.20";
-export const minimumMcpVersion = "0.3.20";
+export const skillVersion = "0.3.21";
+export const minimumMcpVersion = "0.3.21";
 export const maximumMcpVersionExclusive = "0.4.0";
 // Pin only the MCP that this helper installs. Existing providers use the range.
-const pkg = "@dcnetio/synoframe-mcp@0.3.20";
+const pkg = "@dcnetio/synoframe-mcp@0.3.21";
 export const expectedVersion = pkg.split("@").at(-1);
 const origin = "https://synoframe.com";
 const file = fileURLToPath(import.meta.url);
@@ -342,7 +342,8 @@ const panelPage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 strong{color:#017768}output{display:block;font:600 30px monospace;letter-spacing:.12em}
 p{max-width:32em}h1{font-size:22px}</style>
 <strong>SynoFrame</strong><h1>正在连接右侧工作台</h1>
-<output id="code"></output><p id="message">请保持此页打开。助手正在核对本页编号，无需手动输入或转发。</p>
+<output id="code"></output><p id="message" role="status">请保持此页打开。助手正在核对本页编号，无需手动输入或转发。</p>
+<p id="recovery" hidden>若需要先登录，请点击 <a href="https://synoframe.com/" referrerpolicy="no-referrer">打开 SynoFrame 工作台</a>，点「登录 / 注册」。已登录无需重复操作。打开后请回到原对话继续连接。</p>
 <script>
 const tab = crypto.randomUUID().replaceAll("-","");
 async function check() {
@@ -358,7 +359,9 @@ async function check() {
 }
 function failed() {
   document.querySelector("#code").textContent = "";
-  document.querySelector("#message").textContent="连接已结束。请回到原任务检查内置浏览器和连接器。";
+  document.querySelector("h1").textContent="工作台还没连上原对话";
+  document.querySelector("#message").textContent="请回到原对话说「继续连接 SynoFrame」。助手会重新检查连接，无需发送页面编号。";
+  document.querySelector("#recovery").hidden=false;
 }
 check().catch(failed);
 </script></html>`;
@@ -377,7 +380,18 @@ export function browserMode(host, options) {
   return host === "workbuddy" && !external ? "workbuddy-panel" : "system-browser";
 }
 
-export async function openWorkBuddyPanel(url, lines, notify=write, timeout=120000, waiting="workbuddy-panel") {
+// Only the public root can be pasted in chat. The host knows whether its
+// panel actually appeared and can relay this before waiting for a pairing.
+export function manualPanelGuide(host) {
+  const action = host==="workbuddy" ? "在 WorkBuddy 选择「打开右侧面板 → 打开浏览器」" :
+    host==="codex" ? "打开 Codex 当前对话的内置浏览器" :
+    host==="dsh-desktop" ? "打开 DSH 右侧栏的浏览器" :
+    host==="dsh-web" ? "打开 DSH 当前任务可用的浏览器" : "手动打开当前任务的内置浏览器";
+  return {key:"panel",message:"请点击 [打开 SynoFrame 工作台]("+origin+"/)。如果没有在右侧打开，请"+action+
+    "，把 `"+origin+"/` 粘贴到地址栏。请在工作台点「登录 / 注册」，已登录就保留页面。"};
+}
+
+export async function openWorkBuddyPanel(url, lines, notify=write, timeout=120000, waiting="workbuddy-panel", host=waiting==="workbuddy-panel" ? "workbuddy" : undefined) {
   const pending = new Map();
   let address, timer, selected, finish;
   const delivered=new Promise(resolve=>{finish=resolve;});
@@ -414,7 +428,8 @@ export async function openWorkBuddyPanel(url, lines, notify=write, timeout=12000
       server.listen(0,"127.0.0.1",resolve);
     });
     address="127.0.0.1:"+server.address().port;
-    notify({waiting,panelUrl:"http://"+address+"/",connected:false,
+    notify({waiting,panelUrl:"http://"+address+"/",connected:false,manualFallback:manualPanelGuide(host),
+      ifPanelUnavailable:"仅当工作台打不开时立即在聊天转述 manualFallback.message，不等配对超时。无法观察页面时请用户打开后回复「已打开」，再复查连接。不要转发配对信息。",
       instruction:"在当前任务原 SynoFrame 右栏标签打开一次。钱包验证中先等完成，再导航配对，不要一直停留在公开登录页。读取该页八位编号并通过本进程标准输入发送 JSON 字段 panelCode。"});
     const deadline = new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("PANEL_TIMEOUT")),timeout);});
     for (;;) {
@@ -425,7 +440,9 @@ export async function openWorkBuddyPanel(url, lines, notify=write, timeout=12000
       requireState(typeof code==="string" && /^[a-f0-9]{8}$/.test(code),"PANEL_INPUT_REQUIRED");
       const entry = pending.get(code);
       if (!entry || Date.now()-entry.last>10000) {
-        notify({waiting,error:"PANEL_CODE_NOT_FOUND",connected:false});
+        notify({waiting,error:"PANEL_CODE_NOT_FOUND",connected:false,
+          nextStep:"在原标签重新读取当前编号并送回本进程，不要让用户提供编号。",
+          chatGuide:{key:"pairing",message:"工作台还没连上当前对话。请保留原页面，我会重新检查连接，无需发送编号。"}});
         continue;
       }
       selected=entry.tab;
@@ -463,6 +480,7 @@ export async function connect(call, open, publicOnly = false, options) {
   const openInvitation = async () => {
     try { await open(browserUrl); } catch (error) {
       if (["PANEL_TIMEOUT","PANEL_INPUT_REQUIRED"].includes(error.message)) throw error;
+      if (error.syscall==="listen") throw Error("PANEL_UNAVAILABLE");
       throw new Error("BROWSER_UNAVAILABLE");
     }
   };
@@ -502,13 +520,14 @@ export async function connect(call, open, publicOnly = false, options) {
       if (e.connectionState === "invitation_unclaimed") {
         if (reopened) throw Error("INVITATION_NOT_OPENED: 内置右栏仍未领取邀请。请检查当前任务的浏览器导航和配对步骤，账号无需重新登录。保留原草稿，不要继续轮询或重复创建会话。");
         reopened = true;
-        options?.notify?.({waiting:"invitation_open_required",connected:false,
+        options?.notify?.({waiting:"invitation_open_required",connected:false,manualFallback:manualPanelGuide(options.host),
+          chatGuide:{key:"pairing",message:"工作台还没和这次对话配对。我会在原面板重新连接一次，无需重复登录。"},
           nextStep:"在同一右栏标签完成本次配对。钱包验证中先等其完成，再打开配对页，不要停在公开登录页。"});
         await openInvitation();
         continue;
       }
       if (!progress && deadline - now() <= 45000) {
-        options?.notify?.({waiting:"workspace", connected:false});
+        options?.notify?.({waiting:"workspace", connected:false,chatGuide:{key:"connection",message:"工作台连接还在建立，请保留当前页面，暂时不用重新登录。"}});
         progress = true;
       }
       await (options?.sleep ?? delay)(1000);
@@ -521,15 +540,64 @@ export async function connect(call, open, publicOnly = false, options) {
 // Older workspaces may only provide loginState. Keep the same guidance
 // available to the host without trusting arbitrary remote strings as commands.
 const loginHint = {
-  loginRequired:true,
-  loginMessage:"请先在 SynoFrame 工作台登录。没有账号请先注册，可选择微信或手机号。登录后助手会继续核对当前任务。",
+  loginRequired:true, loginScope:"development",
+  loginMessage:"请先登录 SynoFrame。在右侧工作台点「登录 / 注册」，没有账号请先注册。登录后核对账号，点「确认登录并继续」，我核实后会继续开发。登录后才能与工作台互通、同步代码和发布应用。",
 };
-const localOption = {
-  loginScope:"workspace",
-  localDraftOption:{reply:"跳过登录，先生成",scope:"host-local",requiresLoginToPublish:true},
-  loginMessage:"在工作台点「立即登录」注册或登录，方便后续快速发布。点「暂时跳过」或回复「跳过登录，先生成」可继续本机开发。应用生成后请先登录同步草稿并预览，没有账号请先注册。登录后继续处理。要正式使用应用的全部功能，必须登录 SynoFrame 并完成环境配置。否则，数据保存、支付或 AI 模型调用等功能可能无法正常使用。",
-};
-export function taskClient(invoke, spec, publicOnly = false, {publicBlueprint = false, waitLogin = false, allowApply = false, notify = write, sleep = delay} = {}) {
+const confirmHint = "请在 SynoFrame 工作台核对账号并点击「确认登录并继续」，我核实后会继续开发。";
+// Resolve a single next step before exposing records or using a prior plan.
+// Older providers can advertise a ready handoff without workspace confirmation.
+function accountProblem(s) {
+  if (s.accountChanged) return "ACCOUNT_CHANGED";
+  if (s.loginCancelled) return "LOGIN_CANCELLED";
+  if (s.loginWatchStopped==="timeout") return "LOGIN_TIMEOUT";
+  if (s.loginIssue) return ["dc_init_failed","wallet_unreachable","database_unavailable","workspace_update_required"].includes(s.loginIssue)
+    ? s.loginIssue : "LOGIN_UNKNOWN";
+  if (s.appListState==="incomplete") return "LIST_INCOMPLETE";
+  if (s.handoffDeferred || s.loginWatchStopped || s.handoffState==="paused") return "LOGIN_PAUSED";
+  if (s.specState && s.specState!=="current") return "SPEC_NOT_CURRENT";
+  if (s.loginInProgress) return "LOGIN_IN_PROGRESS";
+  if (s.workspaceLoading || s.loginState==="restoring") return "WORKSPACE_LOADING";
+  if (s.loginState==="signed_out") return "LOGIN_REQUIRED";
+  if (s.loginState!=="signed_in") return "LOGIN_UNKNOWN";
+  if (s.loginConfirmed===undefined) return "WORKSPACE_UPDATE_REQUIRED";
+  if (s.appListState==="loading") return "LIST_LOADING";
+  if (s.loginConfirmationRequired || s.appListState==="confirmation_required") return "LOGIN_CONFIRMATION_REQUIRED";
+  if (s.handoffState==="blocked" || s.handoffState==="waiting" || s.appListState!=="ready" || s.appsAvailable===false) return "ACCOUNT_NOT_READY";
+  return s.loginConfirmed===true ? null : "LOGIN_CONFIRMATION_REQUIRED";
+}
+
+function timeoutGuide(state) {
+  let action="请保留原工作台，回到原对话说「继续」，我会重新核对当前状态。";
+  if (state.loginInProgress) action="请在钱包窗口完成验证，再回到原对话说「继续」。无需重新打开钱包。";
+  else if (!state.workspaceLoading && !state.loginIssue && (!state.specState || state.specState==="current")) {
+    if (state.loginState==="signed_out")
+      action="请在原工作台点「登录 / 注册」。完成登录和账号确认后，回到原对话说「继续」。";
+    if (state.loginState==="signed_in") {
+      if (state.loginConfirmed===false && (state.loginConfirmationRequired || state.appListState==="confirmation_required"))
+        action="你已登录。请在原工作台核对账号，点「确认登录并继续」，再回到原对话说「继续」。";
+      else if (state.loginConfirmed===true && state.appListState==="ready" && !state.loginConfirmationRequired)
+        action="已收到账号确认。请在原对话说「继续」，我会重新核对工作台和应用。";
+      else action="你已登录。请保留原工作台，在原对话说「继续」，我会检查账号确认和应用列表。";
+    }
+  }
+  return {key:"login_timeout",message:"等待已超时，开发已暂停。"+action};
+}
+
+function stoppedAccount(state,code) {
+  const {localDraftOption,loginSkipped,loginMessage,loginRequired,loginScope,canStageApp,configurationHint,chatGuide,nextStep,...rest}=state;
+  const guide=code==="LOGIN_TIMEOUT" ? timeoutGuide(state) : helperGuide(code);
+  const paused=["ACCOUNT_CHANGED","LOGIN_TIMEOUT","LOGIN_CANCELLED","LOGIN_PAUSED"].includes(code);
+  const waiting=["LOGIN_REQUIRED","LOGIN_CONFIRMATION_REQUIRED","WORKSPACE_LOADING","LIST_LOADING","LOGIN_IN_PROGRESS"].includes(code);
+  return {...rest,apps:[],currentAppId:null,appsAvailable:false,hasMore:false,
+    handoffState:paused?"paused":waiting?"waiting":"blocked",
+    ...(code==="LOGIN_REQUIRED" ? {...loginHint,loginConfirmed:false} : {}),
+    ...(code==="LOGIN_CONFIRMATION_REQUIRED" ? {loginMessage:confirmHint,loginConfirmed:false} : {}),
+    ...(code==="WORKSPACE_UPDATE_REQUIRED" ? {loginIssue:"workspace_update_required"} : {}),
+    ...(code==="ACCOUNT_CHANGED" ? {accountChanged:true} : {}),
+    chatGuide:guide,nextStep:guide.message};
+}
+
+export function taskClient(invoke, spec, publicOnly = false, {publicBlueprint = false, waitLogin = false, background = false, allowApply = false, notify = write, sleep = delay, now = Date.now} = {}) {
   let firstAccountRead = true, lastEpoch, recheckAccount = false, retriedDC = false;
   const configs = new Map();
   // Interactive conversations may apply only the last preview in this process.
@@ -537,6 +605,13 @@ export function taskClient(invoke, spec, publicOnly = false, {publicBlueprint = 
   let pending;
   async function run({name, arguments:args = {}}) {
     requireState(allowed.has(name) && object(args) && !("sessionId" in args), "INVALID_OR_UNSUPPORTED_CALL");
+    // resumeLogin is local to the background helper. A user-initiated
+    // continuation may wait again, never retry the previous business tool.
+    const resume = args.resumeLogin === true;
+    if ("resumeLogin" in args) {
+      requireState(background && name==="synoframe_list_apps" && resume && Object.keys(args).length===1,"INVALID_HANDOFF");
+      configs.clear();
+    }
     const applying = name === "synoframe_apply_workspace_config";
     requireState(!applying || allowApply, "INVALID_OR_UNSUPPORTED_CALL: interactive session required");
     const prior = pending;
@@ -583,17 +658,18 @@ export function taskClient(invoke, spec, publicOnly = false, {publicBlueprint = 
     // sign-in. A later logout must never resume a plan under another account.
     const handoff = name === "synoframe_list_apps" ? args.handoff : undefined;
     requireState(handoff === undefined || handoff === "prompt" || handoff === "wait", "INVALID_HANDOFF");
-    const canWait = !handoff && firstAccountRead && waitLogin;
+    const canWait = resume || (!handoff && firstAccountRead && (waitLogin || (background && name==="synoframe_list_apps")));
     firstAccountRead = false;
-    let until = Date.now() + 30000;
-    let state, prompted = false, interactive = false;
+    const started = now(), until = started + (canWait ? 120000 : 30000);
+    let lastNotice = started;
+    let state, prompted, sawAccount = false, slowNotice = false, walletNotice = false;
     do {
       state = await invoke("synoframe_list_apps", handoff ? {handoff} : {});
-      if (state.loginState !== "signed_in" || state.workspaceLoading || state.appListState !== "ready") {
+      if (accountProblem(state)) {
         configs.clear();
         if (applying) throw Error("ACCOUNT_NOT_READY: 重新核对登录状态、应用和配置后再预演。");
       }
-      if (state.loginState==="unavailable" && state.loginIssue==="dc_init_failed" && !retriedDC) {
+      if (state.loginState==="unavailable" && state.loginIssue==="dc_init_failed" && !retriedDC && !state.loginCancelled && !state.accountChanged && !state.handoffDeferred) {
         retriedDC = true;
         state = await invoke("synoframe_list_apps",{retryConnection:true});
       }
@@ -605,46 +681,59 @@ export function taskClient(invoke, spec, publicOnly = false, {publicBlueprint = 
         }
         lastEpoch = epoch;
       }
-      if (handoff || (!state.workspaceLoading && state.loginState==="signed_out" && (state.loginCancelled || state.loginSkipped))) break;
-      if (state.loginInProgress && state.loginState==="restoring") {
-        if (canWait && !interactive && !prompted) until = Date.now() + 120000;
-        interactive = true;
-      } else if (canWait && state.loginState === "signed_out" && !state.workspaceLoading) {
-        if (!prompted) {
-          notify({waiting:"sign_in_in_workspace", timeoutSeconds:120, ...loginHint});
-          prompted = true;
-          until = Date.now() + 120000;
-        }
-      } else if (!state.workspaceLoading && state.loginState !== "restoring" &&
-          (name === "synoframe_generate" || state.appListState !== "loading")) break;
-      await sleep(prompted || interactive ? 2000 : 1000);
-    } while (Date.now() < until);
-    if (!state.workspaceLoading && state.loginState==="signed_out") {
-      if (state.loginCancelled) {
-        if (name==="synoframe_list_apps") {
-          const {loginMessage, ...paused} = state;
-          return paused;
-        }
-        throw new Error("LOGIN_CANCELLED signed_out: 已取消登录，任务已暂停。");
+      const problem=accountProblem(state);
+      if (handoff || !["LOGIN_REQUIRED","LOGIN_CONFIRMATION_REQUIRED","LOGIN_IN_PROGRESS","LIST_LOADING","WORKSPACE_LOADING",null].includes(problem)) break;
+      if (state.accountChanged || (canWait && sawAccount && (state.loginState !== "signed_in" || recheckAccount))) {
+        state = {...state,accountChanged:true,handoffState:"paused"};
+        break;
       }
-      if (name==="synoframe_list_apps") {
-        if (state.handoffDeferred || state.handoffState === "paused" || (state.loginSkipped && !state.handoffState)) {
-          const {loginMessage, ...skipped} = state;
-          return skipped;
-        }
-        return {...loginHint,...localOption,...state};
+      if (state.loginState === "signed_in") sawAccount = true;
+      if (canWait && now()>=until) {
+        state={...state,handoffState:"paused",loginWatchStopped:"timeout"};
+        break;
       }
-      throw new Error("LOGIN_REQUIRED signed_out: "+loginHint.loginMessage);
+      if (canWait && problem==="LOGIN_IN_PROGRESS" && !walletNotice) {
+        walletNotice=true;
+        lastNotice=now();
+        notify({waiting:"workspace_account",chatGuide:helperGuide(problem)});
+      }
+      if (canWait && (problem==="LOGIN_REQUIRED" || problem==="LOGIN_CONFIRMATION_REQUIRED")) {
+        if (prompted !== problem) {
+          const hint = problem==="LOGIN_CONFIRMATION_REQUIRED" ? {loginMessage:confirmHint} : loginHint;
+          notify({waiting:"sign_in_in_workspace", timeoutSeconds:Math.ceil((until-now())/1000), pollIntervalSeconds:2, ...hint,
+            chatGuide:helperGuide(problem)});
+          prompted = problem;
+          lastNotice = now();
+        }
+      } else if (!["LOGIN_IN_PROGRESS","WORKSPACE_LOADING","LIST_LOADING"].includes(problem)) break;
+      if (canWait && !slowNotice && now()-lastNotice >= 30000) {
+        slowNotice=true;
+        const message=problem==="LOGIN_CONFIRMATION_REQUIRED" ? confirmHint
+          : state.loginInProgress ? "钱包验证还在进行，请在钱包窗口完成验证，验证码只填在验证页面。"
+          : state.loginState==="signed_out" ? "我还在等待工作台确认。若登录窗口没有出现，可展开「微信、手机号、账号密码等登录方式」选择入口。"
+          : "工作台仍在加载账号和应用信息，请保留当前页面，不用重复登录。";
+        notify({waiting:"workspace_account",chatGuide:{key:"waiting_login",message}});
+      }
+      await sleep(Math.min(canWait ? 2000 : 1000, Math.max(0,until-now())));
+      if (canWait && now() >= until) state = {...state,handoffState:"paused",loginWatchStopped:"timeout"};
+    } while (now() < until);
+    const code = recheckAccount && state.loginState==="signed_in" ? "ACCOUNT_CHANGED" : accountProblem(state);
+    if (code) {
+      configs.clear();
+      if (name !== "synoframe_list_apps") {
+        const label=code==="WORKSPACE_UPDATE_REQUIRED" ? "WORKSPACE_UPDATE_REQUIRED"
+          : code==="LOGIN_REQUIRED" ? "LOGIN_REQUIRED signed_out" : code;
+        throw Error(label+": "+helperGuide(code).message);
+      }
+      if (code==="ACCOUNT_CHANGED") recheckAccount=false;
+      return stoppedAccount(state,code);
     }
-    if (recheckAccount && !state.workspaceLoading && state.loginState==="signed_in") {
-      requireState(name==="synoframe_list_apps", "ACCOUNT_CHANGED: 请重新读取应用列表并核对目标。");
-      recheckAccount=false;
-      return {...state,accountChanged:true};
+    if (name === "synoframe_list_apps") {
+      if (canWait && (prompted || slowNotice || walletNotice)) {
+        return {...state,chatGuide:{key:"ready",message:"账号已确认，应用列表已就绪。现在继续刚才的任务。"}};
+      }
+      return state;
     }
-    if (name === "synoframe_list_apps") return state;
-    requireState(!state.workspaceLoading, "WORKSPACE_LOADING");
-    requireState(state.loginState === "signed_in", [state.loginIssue || state.loginState || "LOGIN_UNKNOWN",
-      state.nextStep || "请在原工作台检查数据服务与钱包连接，稍后重读登录状态。"].join(" "));
     if (name === "synoframe_generate") {
       requireState(["image","video","music"].includes(args.capability) &&
         typeof args.prompt === "string" && args.prompt.trim() && args.prompt.length <= 20000 &&
@@ -655,7 +744,7 @@ export function taskClient(invoke, spec, publicOnly = false, {publicBlueprint = 
       return result;
     }
     const matches = state.apps?.filter(a => a.appId === appId);
-    requireState(state.appListState === "ready" && matches?.length === 1 && matches[0]._id, state.loginIssue ? [state.loginIssue,state.nextStep].join(" ") : "APP_NOT_VERIFIED");
+    requireState(matches?.length === 1 && matches[0]._id, "APP_NOT_VERIFIED");
     const expectedRecordId = matches[0]._id;
     if (name === "synoframe_get_app" || name === "synoframe_get_sync_status") return invoke(name, {appId});
     const identity = {appId, expectedRecordId, expectedRevision:spec.revision};
@@ -741,7 +830,7 @@ export async function publicSpec(fetcher = fetch) {
   return parsePublicSpec(await releaseAsset("spec",fetcher));
 }
 
-// Anonymous development uses one immutable release snapshot even while the
+// Public reference lookup uses one immutable release snapshot even while the
 // public marker is being upgraded. Browser pairing and account access are
 // separate, and neither is asserted by this result.
 export async function developmentContext(queries = [], fetcher = fetch) {
@@ -767,7 +856,7 @@ export async function developmentContext(queries = [], fetcher = fetch) {
   return {source:"public-release",publicOnly:true,connected:false,loginRequired:false,
     rulesAvailable:true,revision:spec.revision,codeRevision:spec.codeRevision,sdkVersion:spec.sdk.version,
     spec,documents:Object.fromEntries(documents),
-    nextStep:"按已核验的规范和 guide/types 实现实际 DCAPI 调用。需要完整声明时用 development-page DOCUMENT OFFSET REVISION，沿用本结果的 revision 和索引或 nextOffset。页面配对无需登录，仍需单独恢复并核实。账号及配置未知时显示待配置状态，不能用本地模拟替代云端能力或报告已实测。蓝图仅作参考。"};
+    nextStep:"仅作公开查询。必须登录并确认后才能开发。按已核验的规范和 guide/types 实现实际 DCAPI 调用。需要完整声明时用 development-page DOCUMENT OFFSET REVISION，沿用本结果的 revision 和索引或 nextOffset。页面配对无需登录，仍需单独恢复并核实。账号及配置未知时显示待配置状态，不能用本地模拟替代云端能力或报告已实测。蓝图仅作参考。"};
 }
 
 // Read a complete document in bounded pages when the host has no MCP tools.
@@ -833,6 +922,7 @@ async function main([mode, host, ...options]) {
   const bundleRoot = join(dirname(file),"../../..");
   if (existsSync(join(bundleRoot,"connector-meta.json")) && existsSync(join(bundleRoot,"mcp.json")))
     return write({action:"host_recovery",runtimeVerified:false,
+      chatGuide:{key:"provider_managed",message:"当前使用 WorkBuddy 托管连接器。我会先检查原连接器是否已启用并核实运行版本，请保留工作台页面。"},
       nextStep:"使用 WorkBuddy 托管的 SynoFrame 连接器，启动或更新后刷新并核实能力。不要另启临时服务。"});
   const persist = options.includes("--persist");
   const session = mode === "run" || (ensure && !persist);
@@ -870,7 +960,8 @@ async function main([mode, host, ...options]) {
       unknown:"无法确认宿主配置。检查宿主 MCP 配置文件的读取权限及格式，或在连接器列表核对现有服务。"
     }[status.registration];
     const protectedProvider = status.registration==="configured" && !status.sessionEligible;
-    write({error:protectedProvider?"CHECK_EXISTING_PROVIDER":"CHECK_HOST_"+status.registration,registration:status.registration,
+    const {chatGuide}=check(host,"--workspace","--unavailable");
+    write({error:protectedProvider?"CHECK_EXISTING_PROVIDER":"CHECK_HOST_"+status.registration,registration:status.registration,chatGuide,
       nextStep:protectedProvider?"已有插件、组合包、自定义服务或超出兼容上限的配置。通过宿主原渠道启动或更新并复核能力，不另启副本。":nextStep});
     process.exitCode=1;
     return;
@@ -943,7 +1034,7 @@ async function main([mode, host, ...options]) {
         if (background && state.panelUrl) write({...state, taskInput:input.key,
           instruction:"在当前任务原 SynoFrame 右栏标签打开一次 panelUrl。钱包验证中先等完成，再导航配对。读取八位编号后用 input "+host+" 发送 panelCode，继续查看本任务输出。"});
         else write(state);
-      },120000,presentation);
+      },120000,presentation,host);
       if (publicOnly) {
         const exe = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" :
           process.platform === "win32" ? join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe") :
@@ -989,9 +1080,9 @@ async function main([mode, host, ...options]) {
     };
     const allowApply = !publicOnly && (background || process.stdin.isTTY === true) &&
       info.tools.includes("synoframe_apply_workspace_config");
-    const {spec, run} = await connect(client.call, open, publicOnly, {...info,waitLogin,allowApply, notify:write});
+    const {spec, run} = await connect(client.call, open, publicOnly, {...info,host,waitLogin,background,allowApply, notify:write});
     if (background) input.connected();
-    write({connected:!spec.publicOnly, ...(ensure ? {temporary:true,configChanged:false,hostRuntimeVerified:false} : {}),
+    write({connected:!spec.publicOnly, ...(background ? {resumeLoginSupported:true} : {}), ...(ensure ? {temporary:true,configChanged:false,hostRuntimeVerified:false} : {}),
       ...(spec.publicOnly ? {publicOnly:true,source:spec.source} : {presentation}), serverVersion:info.version, sdk:spec.sdk.version, referenceVersion:spec.sdk.referenceVersion, deployment:spec.deployment,
       revision:spec.revision, codeRevision:spec.codeRevision, tools:info.tools.filter(n => allowed.has(n) &&
         (allowApply || n !== "synoframe_apply_workspace_config") && (!publicOnly ||
@@ -1006,7 +1097,7 @@ async function main([mode, host, ...options]) {
         write({name:request.name,result});
       } catch (error) {
         if (!background && !process.stdin.isTTY) throw error;
-        write({error:safe(error)});
+        write({error:safe(error),chatGuide:helperGuide(safe(error),host)});
       }
     }
   } finally {
@@ -1018,6 +1109,68 @@ async function main([mode, host, ...options]) {
       await Promise.race([stopped, delay(3000, undefined, {ref:false})]);
     }
     rmSync(cwd,{recursive:true,force:true,maxRetries:3});
+  }
+}
+// Never interpolate a diagnostic, supplied URL, PIN or path in chat.
+export function helperGuide(error,host) {
+  // The page sometimes wraps a known precondition as PAGE_REJECTED.
+  const [outer,detail]=String(error).split(/[\s:]+/,2);
+  const code=outer==="PAGE_REJECTED" && /^(INITIALIZE_FIRST|ROLE_CONFLICT|ALREADY_MANAGER|MANAGER_SCOPE_UNAVAILABLE|CONFIG_CHANGED|PLAN_EXPIRED|SYNC_REQUIRED|INVALID_DC_ADDRESS|DC_ACCOUNT_NOT_VERIFIED|ACCOUNT_CHANGED)$/.test(detail)
+    ? detail : outer;
+  switch(code) {
+    case "BROWSER_UNAVAILABLE":
+      return manualPanelGuide(host);
+    case "PANEL_INPUT_REQUIRED": case "PANEL_TIMEOUT": case "INVITATION_NOT_OPENED":
+      return {key:"panel",message:"工作台还没连上当前对话。若已打开，请保留原页，回到对话说「继续」，无需重新登录。若没看到工作台，"+manualPanelGuide(host).message};
+    case "PANEL_UNAVAILABLE":
+      return {key:"connection",message:"本机连接服务启动失败。我会检查连接器，请保留已打开的工作台，无需重新登录。"};
+    case "TASK_INPUT_NOT_ACCEPTED": case "TASK_INPUT_UNAVAILABLE": case "TASK_INPUT_EXPIRED":
+      return {key:"task_input",message:"当前任务还没收到新的处理结果。我会先查看原任务的进度，确认连接和操作结果，请勿重复提交。"};
+    case "PAGE_NOT_CONNECTED": case "INVITATION_EXPIRED":
+      return {key:"connection",message:"工作台连接中断。我会先恢复连接并核对原任务，不会自动重发提交请求。"};
+    case "NODE_20_REQUIRED": case "NPX_REQUIRED": case "NPX_CLI_MISSING": case "MCP_START_FAILED":
+      return {key:"startup",message:"连接器暂时无法启动。我会先检查本机运行环境和已安装的服务，避免重复安装。"};
+    case "VERSION_MISMATCH": case "UPDATE_SKILL_REQUIRED": case "INLINE_WORKSPACE": case "SPEC_NOT_CURRENT":
+      return {key:"version",message:"工作台和连接器的版本需要核对。我会先检查兼容性，保留已有配置。"};
+    case "ENOTFOUND": case "EAI_AGAIN": case "ECONNRESET": case "ETIMEDOUT": case "MCP_TIMEOUT":
+      return {key:"network",message:"服务暂时没有响应。我会先检查网络和请求结果，避免重复提交。"};
+    case "dc_init_failed": case "DC_INIT_FAILED":
+      return {key:"dc_failed",message:"工作台暂时连不上数据服务。请检查网络后，在原工作台点击「重新连接数据服务」。"};
+    case "wallet_unreachable": case "WALLET_UNREACHABLE":
+      return {key:"wallet_error",message:"工作台暂时无法连接钱包。请在原工作台点击「重新检查登录状态」，不用发送验证码。"};
+    case "database_unavailable":
+      return {key:"database",message:"账号已登录，应用数据库暂时不可用。请检查网络，连接恢复后再核对应用列表。"};
+    case "workspace_update_required": case "WORKSPACE_UPDATE_REQUIRED":
+      return {key:"workspace_update",message:"当前工作台还不支持登录确认。请先保留未保存的改动，再打开新版工作台，无需反复登录。"};
+    case "LOGIN_IN_PROGRESS":
+      return {key:"wallet_verifying",message:"请在钱包窗口完成验证，验证码只需填在验证页面。"};
+    case "WORKSPACE_LOADING": case "LIST_LOADING":
+      return {key:"loading",message:"工作台仍在加载账号和应用信息，请保留当前页面，暂时不用重复登录。"};
+    case "LIST_INCOMPLETE":
+      return {key:"list_incomplete",message:"应用列表没有加载完整。请在工作台点击「重新读取应用列表」，避免遗漏已有应用。"};
+    case "APP_NOT_VERIFIED":
+      return {key:"app_check",message:"当前列表还不能确定目标应用。我会先核对账号和原应用记录，避免重复创建或修改其他应用。"};
+    case "LOGIN_PAUSED": case "ACCOUNT_NOT_READY": case "LOGIN_UNKNOWN":
+      return {key:"paused",message:"工作台状态还未核实，操作已暂停。我会先检查连接、账号和应用列表。"};
+    case "INITIALIZE_FIRST":
+      return {key:"manager_setup",message:"暂时无法添加管理员。我会先核对数据主题和订单账本，等你确认后再初始化缺少的项目。"};
+    case "ROLE_CONFLICT": case "ALREADY_MANAGER": case "MANAGER_SCOPE_UNAVAILABLE":
+      return {key:"manager_check",message:"当前授权范围需要核对。我会先检查已有权限，避免重复授权或覆盖其他角色。"};
+    case "INVALID_DC_ADDRESS": case "DC_ACCOUNT_NOT_VERIFIED":
+      return {key:"manager_address",message:"请让对方登录目标应用，在「个人中心 → 账户信息」复制完整的「DC地址（我的公钥）」，请勿提供私钥。"};
+    case "LOGIN_TIMEOUT":
+      return timeoutGuide({});
+    case "LOGIN_CANCELLED":
+      return {key:"cancelled",message:"登录已取消，开发已暂停。想接着做时，请先在原工作台点「登录 / 注册」，再回到原对话说「继续」。"};
+    case "LOGIN_CONFIRMATION_REQUIRED": return {key:"confirm",message:confirmHint};
+    case "LOGIN_REQUIRED": return {key:"login",message:loginHint.loginMessage};
+    case "ACCOUNT_CHANGED":
+      return {key:"account_changed",message:"账号已变更，我已暂停原操作。请先核对当前账号和目标应用，之前的授权不会沿用。"};
+    case "CONFIG_NOT_VERIFIED": case "PAGE_REJECTED":
+      return {key:"check_result",message:"这次操作的结果还没核实。我会先回查实际状态，避免重复操作。"};
+    case "CONFIG_CHANGED": case "PLAN_EXPIRED": case "SYNC_REQUIRED": case "FRESH_PREVIEW_REQUIRED": case "READ_CURRENT_DRAFT_FIRST":
+      return {key:"plan",message:"原配置方案需要重新核对。我会先读取最新草稿并展示变化，确认前不会应用改动。"};
+    default: return {key:"check",message:"这一步暂时没有完成。我会先核对原因，确认可以安全继续后再操作。"};
   }
 }
 function safe(e) {
@@ -1038,7 +1191,11 @@ function reportFailure(e) {
     nextStep="重新发现服务并检查版本和来源，保留最新配置，不重复注册或覆盖。";
   if (["VERSION_MISMATCH","INLINE_WORKSPACE","UPDATE_SKILL_REQUIRED"].includes(error))
     nextStep="按原渠道核实并更新兼容的 Skill 或连接器，复查能力后再开工作台，不降级或打开聊天卡片。";
-  write({error,nextStep});
+  if (["TASK_INPUT_NOT_ACCEPTED","TASK_INPUT_UNAVAILABLE","TASK_INPUT_EXPIRED"].includes(error))
+    nextStep="先读原后台任务的新增输出。等待登录期间不要并发发送。任务确已退出才重连并核实原操作结果，禁止重放提交。";
+  const host=process.argv[3];
+  write({error,nextStep,chatGuide:helperGuide(error,host),
+    ...(/^(PANEL_UNAVAILABLE|PAGE_NOT_CONNECTED)\b/.test(error) ? {manualFallback:manualPanelGuide(host)} : {})});
   process.exitCode=1;
 }
 if (import.meta.main ?? (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === file))

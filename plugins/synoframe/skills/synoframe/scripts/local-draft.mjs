@@ -9,7 +9,7 @@ const blank = "export default function App() { return null; }";
 const entry = "src/App.tsx";
 const packageJson = {
   name:"synoframe-local", private:true, type:"module",
-  scripts:{build:"vite build", postbuild:'node -e "console.log(\'SynoFrame 本机构建完成。请在后台检查首屏和关键交互，保留右侧工作台。可见测试前先在聊天说明开发尚未完成和正在检查的项目。构建成功不证明已接入云端。开发规范及 DCAPI 文档无需登录，请核对实际服务代码、配置读取和待配置状态。除明确仅本机外，请切回工作台，调用 synoframe_list_apps 检查账号。请在聊天说明必须登录 SynoFrame 并完成环境配置，否则部分功能无法正常使用。登录后接续同步草稿和预览，检查配置。\')"', preview:"vite preview --host 127.0.0.1"},
+  scripts:{build:"vite build", postbuild:'node -e "console.log(\'SynoFrame 本机构建完成。请在后台检查首屏和关键交互，保留右侧工作台。可见测试前先在聊天说明开发尚未完成和正在检查的项目。构建成功不证明已接入云端。开发规范及 DCAPI 文档无需登录，请核对实际服务代码、配置读取和待配置状态。请切回工作台，调用 synoframe_list_apps 复核当前账号和登录确认。请在聊天说明必须登录 SynoFrame 并完成环境配置，否则部分功能无法正常使用。登录后接续同步草稿和预览，检查配置。\')"', preview:"vite preview --host 127.0.0.1"},
   dependencies:{react:"19.3.1","react-dom":"19.3.1","react-is":"19.3.1","react-router-dom":"7.18.8"},
   devDependencies:{vite:"6.4.6",typescript:"6.0.3","@types/react":"19.3.4","@types/react-dom":"19.3.0"},
 };
@@ -79,10 +79,10 @@ export async function initDraft(path) {
   for(const [file,content] of Object.entries(shell)) await writeFile(join(root,file),content,{flag:"wx"});
   await writeFile(join(root,marker),JSON.stringify({format:"synoframe-local-v1"}),{flag:"wx"});
   return {localOnly:true,status:"local-starter",directory:root,entry,paths:Object.keys(shell),
-    dcapiImplementation:"not_verified",rulesRequireLogin:false,
+    dcapiImplementation:"not_verified",rulesRequireLogin:false,developmentRequiresLogin:true,
     workspace:{verified:false,requiresHostBrowser:true,
-      nextStep:"若尚未核实当前任务右栏，先加载宿主内置浏览器技能并实际展开 SynoFrame。此脚本只创建文件，不能打开宿主右栏。没有浏览器调用时必须立即补做，勿等依赖安装或构建。"},
-    nextStep:"先编写界面，依赖清单确定后用 install-dependencies.mjs start 后台安装，保留 taskId 继续写代码，首次编译或运行前用 status 检查。宿主不支持后台时到编译前再安装。此入口尚未接入 DCAPI。无需登录即可读取公开规范和 guide/types，按需求实现服务调用与待配置状态。页面握手也无需登录，应并行恢复。不要把本机构建成功报告为云端功能已经可用。"};
+      nextStep:"若尚未核实当前任务右栏，使用当前任务提供的内置浏览器工具展开 SynoFrame。若不可用，说明限制并保留本机草稿。此脚本只创建文件，不能打开宿主右栏。工具可用时立即检查右栏，勿等依赖安装或构建。"},
+    nextStep:"仅在 synoframe_list_apps 核实 signed_in、loginConfirmed=true 和 appListState=ready 后才可编写界面，依赖清单确定后用 install-dependencies.mjs start 后台安装，保留 taskId 继续写代码，首次编译或运行前用 status 检查。宿主不支持后台时到编译前再安装。此入口尚未接入 DCAPI。无需登录即可读取公开规范和 guide/types，按需求实现服务调用与待配置状态。连接或登录失效时暂停开发。不要把本机构建成功报告为云端功能已经可用。"};
 }
 
 export async function transferDraft(path,exportDir,paths) {

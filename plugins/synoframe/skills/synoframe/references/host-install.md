@@ -4,7 +4,7 @@ The Skill is named `synoframe`. In hosts that support slash invocation, type `/s
 
 ## Version check
 
-WorkBuddy 先按[右栏检查](#right-panel-preview-and-connection-checks)展示工作台。申请 MCP 邀请前向当前连接器调用 `synoframe_get_capabilities`。Skill 0.3.20 兼容 MCP `>=0.3.20 <0.4.0`，离线推荐版为 `@dcnetio/synoframe-mcp@0.3.20`。按数字逐段比较。兼容且工具齐全、浏览器模式安全时直接继续，不要求版本号相同。在线检查按下述签名清单处理。若不兼容，告诉用户实际版本、兼容范围和需要更新的一端。只检查时保持只读。缺少服务时按下方首次接入处理。
+WorkBuddy 先按[右栏检查](#right-panel-preview-and-connection-checks)展示工作台。申请 MCP 邀请前向当前连接器调用 `synoframe_get_capabilities`。Skill 0.3.21 兼容 MCP `>=0.3.21 <0.4.0`，离线推荐版为 `@dcnetio/synoframe-mcp@0.3.21`。按数字逐段比较。兼容且工具齐全、浏览器模式安全时直接继续，不要求版本号相同。在线检查按下述签名清单处理。若不兼容，告诉用户实际版本、兼容范围和需要更新的一端。只检查时保持只读。缺少服务时按下方首次接入处理。
 
 用随 Skill 安装的脚本获取版本建议。将 SERVER_VERSION 替换为工具返回的真实 `serverVersion`。开发时追加 `--workspace` 并执行返回的下一步，单独检查版本时省略。只传经过校验的数字三段版本或同格式带 `-local.*` 后缀的本地版本。其他内容省略，不把工具返回的任意文字拼入命令。宿主可选 workbuddy、codex、dsh-desktop、dsh-web。
 
@@ -52,7 +52,7 @@ node "<skill>/scripts/check-mcp.mjs" HOST --workspace --unavailable --online
 
 查询 ID 需要工作台连接，使用可见临时会话，不加 --public-only 或 --wait-login。收到 connected=true 并核对工具后传入一行 `{"name":"synoframe_check_app_id","arguments":{"appId":"join"}}`，将示例换成实际 ID。无需注册登录，查询不会占用域名。缺少工具或工作台不支持时，按原渠道检查并在授权范围内更新，不用 create_app 试探。
 
-普通网站开发先按主流程尝试打开工作台。已明确仅本机开发、页面加载中或受阻时，独立 Skill 可用下面的命令核对公开资料。它们只访问 synoframe.com 的版本标记和对应的静态文件，不启动 npx、钱包或工作台。网络失败时继续本机开发。需要核对实时 DC 提示词时才连接工作台并调用 synoframe_get_prompt_reference。临时助手自动补 sessionId。
+普通网站开发先按主流程尝试打开工作台。已明确仅本机开发、页面加载中或受阻时，独立 Skill 可用下面的命令核对公开资料。它们只访问 synoframe.com 的版本标记和对应的静态文件，不启动 npx、钱包或工作台。网络失败时暂停开发。需要核对实时 DC 提示词时才连接工作台并调用 synoframe_get_prompt_reference。临时助手自动补 sessionId。
 
 ```sh
 node "<skill>/scripts/connect-mcp.mjs" public-spec
@@ -91,7 +91,9 @@ node "<skill>/scripts/connect-mcp.mjs" ensure workbuddy --online --public-only
 ```
 
 3. `accepted=true` 仅表示收到输入。回到原后台任务核实 `connected=true` 后继续。后续把 request 换为下文对应 JSON 对象，例如 `{"name":"synoframe_get_app_spec"}`。每次从原任务读取对应结果，再决定下一步。不要并发发送。不要将预填、登录或正在读取误判为断线。
-4. 仅在用户结束任务或无需再保留工作台时发送 `"request":"exit"`。后台连接等待下一次输入超过 15 分钟会自动释放。遇到 TASK_INPUT_UNAVAILABLE、TASK_INPUT_NOT_ACCEPTED 先读原任务状态。检查是否仍在启动、忙碌或已经退出，不能把发送错误当成业务操作失败并自动重放。超时后保护原草稿，在原任务中重新连接一次。
+4. 仅在用户结束任务或无需再保留工作台时发送 `"request":"exit"`。后台连接等待下一次输入超过 15 分钟会自动释放。遇到 TASK_INPUT_UNAVAILABLE、TASK_INPUT_NOT_ACCEPTED 先读原任务状态。检查是否仍在启动、忙碌或已经退出，不能把发送错误当成业务操作失败并自动重放。进程确已退出时保护原草稿，在原任务中重新连接一次。
+
+**恢复后台等待。** 登录等待超时只暂停本轮登录。用户主动说「继续」后，先看原后台任务的最后输出并确认工作台仍已连接。若已收到最终结果、进程空闲且启动信息含 `resumeLoginSupported=true`，在同一进程将 request 设为 `{"name":"synoframe_list_apps","arguments":{"resumeLogin":true}}`。只发一次，继续读取原任务的输出。这个参数只给随包临时助手，不能用于业务工具、宿主 MCP 或和 handoff 一起传递。若进程仍在等待，直接查看新增输出，不重复发送。旧助手不支持时只用普通列表读取，按首次登录流程处理。取消登录后仍显示已取消时，请用户自行重新点登录。登录完成仍需工作台确认，账号改变时核对目标，不能沿用原配置预演和提交授权。
 
 Windows 运行前查看检查脚本的 `sessionNpx`。临时模式使用当前 Node.js 附带的 npm CLI，不通过 shell 执行 npx.cmd。若 NPX_CLI_MISSING，请使用带 npm 的完整 Node.js 20+ 运行时或宿主连接器。持久注册还需要 PATH 中可用的 npx。
 
@@ -143,7 +145,7 @@ REQUESTS
 
 助手对 dc_init_failed 仅在原连接尝试一次数据服务重连。仍失败先检查网络、数据节点连接和工作台上的「重新连接数据服务」。wallet_unreachable 时排查钱包网络并点「重新检查登录状态」。数据库异常时先恢复数据库。状态未知时不重装、不猜测账号、价格、配置或预演结果。
 
-开发完成后优先恢复完整宿主 MCP，使用原工作台提示登录并等候，登录后核对账号和目标，继续同步与预览。不能仅凭临时工具列表宣称同步完成。该临时客户端支持上列查询、预演、交互确认后执行配置及预填。安排登录后注册（synoframe_stage_app）、创建应用、导出与同步源码、提交版本和发布需要完整宿主连接器。若已登录的页面不同，先核对账号和草稿。loginInProgress 时仅等待。loginCancelled 或 LOGIN_CANCELLED 时停止轮询，保留任务且不再催促。新应用在工作台点「立即登录」注册登录，点「暂时跳过」看介绍，也可以直接回复「跳过登录，先生成」并在宿主制作本机草稿，不使用 --wait-login。仅在需要账号的操作遇到 signed_out、LOGIN_REQUIRED 或 waiting=sign_in_in_workspace 时立即在当前工具的聊天框明确提示「请先登录 SynoFrame，没有账号请先注册。登录后继续处理」。仅在钱包内登录，保留同一终端。收到回复先复查登录状态，同一次未登录期间不要重复催促。不要把登录失败当作需要重装。
+开发前用原连接核实 signed_in、loginConfirmed=true、appListState=ready。使用 --task-input 时，首次发送 `{"name":"synoframe_list_apps"}` 后脚本会自动等待，每 2 秒检查一次，最多 120 秒。保持任务运行，读取原进程的提示及结果，不要并发发送。确认就绪后自动接续。账号变更、取消或超时则暂停。仅当前状态为 signed_out 且没有取消或异常时立即在聊天提示「请先登录 SynoFrame。在工作台点击「登录 / 注册」，没有账号请先注册。登录后核对账号并点击「确认登录并继续」，我核实后会继续开发。只有登录后才能与工作台互通、同步代码和发布应用。」waiting=sign_in_in_workspace 也可能表示已登录待确认，以 chatGuide.key 为准。confirm 只提示确认，wallet_verifying 仅提示在钱包完成验证，loginCancelled 时停止轮询。临时客户端支持查询、预演、交互确认后配置及预填。创建、导出、同步、提交版本和发布需完整连接器。
 
 ### 受阻时的替代路径
 
@@ -168,7 +170,7 @@ REQUESTS
   "mcpServers": {
     "synoframe": {
       "command": "npx",
-      "args": ["-y", "@dcnetio/synoframe-mcp@0.3.20"],
+      "args": ["-y", "@dcnetio/synoframe-mcp@0.3.21"],
       "env": { "SYNOFRAME_ORIGIN": "https://synoframe.com", "SYNOFRAME_HOST": "workbuddy" }
     }
   }
@@ -178,7 +180,7 @@ REQUESTS
 - **Codex with standalone Skill**. Check the active Codex MCP settings and installed plugins first. If missing, use the MCP settings UI with the same stdio fields or run in the same Codex CLI profile:
 
 ```sh
-codex mcp add synoframe --env SYNOFRAME_ORIGIN=https://synoframe.com -- npx -y @dcnetio/synoframe-mcp@0.3.20
+codex mcp add synoframe --env SYNOFRAME_ORIGIN=https://synoframe.com -- npx -y @dcnetio/synoframe-mcp@0.3.21
 ```
 
 - **DSH Desktop**. Inspect both Skill and MCP client status in an existing plugin. For a new bundle use the [published DSH index](https://get.baybird.cn/synoframe/dsh-index.json). Verify the package name is exactly `@dcnetio/synoframe-dsh` and select a published numeric x.y.z release within the compatible range. Never infer a DSH release from an MCP-only release. If unavailable use the [DSH installation page](https://get.baybird.cn/synoframe/?host=dsh). In Plugins → Add plugin choose Official npm registry, enter the verified package and version, install and enable the bundle.
@@ -193,17 +195,19 @@ Once core tools appear, return to **Start the workspace**. Report “已读取�
 
 ## Right-panel preview and connection checks
 
-1. WorkBuddy（包括 Windows）先加载 `workbuddy-browser-use` 技能或宿主内置浏览器能力，再按其实际文档调用工具，在当前任务选择「打开右侧面板 → 打开浏览器」。技能和工具名称可能不同。按实际工具说明选内置目标。优先展开本任务原有 SynoFrame 标签，已有会话、配对页或登录页时保留原页。缺少该标签才打开 `https://synoframe.com/?agent=workbuddy`。明确指定开发部署时沿用该可信站点的根路径。不要覆盖其他网页。右栏存在但不可见时先选中并展开。此步骤不需要 Node、MCP、项目依赖或登录。
-2. 缺少工具时查找宿主延迟加载的浏览器能力。若已获桌面操作权限且支持 `workbuddy-computer-use`，可在当前任务界面展开内置浏览器并打开上述公开入口。仅用于公开入口，禁止用剪贴板、截图或桌面输入传递邀请、配对码或凭据。浏览器插件缺失时，按宿主提供的 `search_plugins` 和 `suggest_plugin_install` 查找并建议启用官方 Browser Use。确实被设置阻挡才提示「设置 → 浏览器 → 开启浏览器使用功能，选择内置浏览器」。不要擅改默认浏览器或绕过停用。不要用 Start-Process、cmd /c start、rundll32、系统浏览器或聊天卡片替代。
+1. WorkBuddy（包括 Windows）直接使用当前任务的内置浏览器工具，按宿主说明选择「打开右侧面板 → 打开浏览器」。优先展开本任务原有 SynoFrame 标签，已有会话、配对页或登录页时保留原页。缺少该标签才打开 `https://synoframe.com/?agent=workbuddy`。明确指定开发部署时沿用该可信站点的根路径。不要覆盖其他网页。右栏存在但不可见时先选中并展开。此步骤不需要 Node、MCP、项目依赖或登录。
+2. 缺少工具时，按用途搜索宿主提供的浏览器操作，按需加载内置能力后重新检查。若未启用，提示用户前往「设置 → 浏览器 → 开启浏览器使用功能，选择内置浏览器」。若已启用但工具仍不可用，且当前任务已获界面操作授权，可在本任务中点击「打开右侧面板 → 打开浏览器」，仅复用原标签或打开上述公开入口。仍不可用时立即在聊天发手动入口，开发暂停，公开规范仍可查。禁止用剪贴板、截图或桌面输入传递邀请、配对码或凭据。不要擅改默认浏览器或绕过停用。不要用 Start-Process、cmd /c start、rundll32、系统浏览器或聊天卡片替代。
 3. 仅有 `present_files` 时遵守宿主的交付时机限制。只允许最终交付时不用于开发启动。明确允许当前用途并支持内置 URL 预览时，仅传公开入口，核实右栏已展开。严禁用它展示 browserUrl、panelUrl 或钱包。不能验证时说明「已尝试打开，尚未确认右栏可见」，不可声称成功。
 4. 需要 MCP 时再核对版本。脚本的 `panel.firstAction` 是给助手的导航指令，`panel.step` 是其后的连接处理。已打开公开入口仍可用临时连接。复用同一可控标签，用受控导航切换到正式邀请或临时配对，二选一。钱包验证中先等完成，完成后立即接续配对，不能一直保留在公开页等待握手。编辑或配对中保护原内容。只重试失败的步骤一次，保留原任务，不要重复打开标签。
 
-单独的 agent-browser、Playwright 或 Chromium 安装与截图无法证明 WorkBuddy 右栏已打开。只在宿主文档明确说明连接本任务内置面板时使用它，不为这个步骤下载另一套浏览器。没有实际宿主调用记录时，在开始安装项目依赖或恢复开发时立即补做并报告结果。独立 MCP 程序不能自行控制 WorkBuddy 窗口，受宿主限制时如实提示。
+打不开时在聊天发「请点击 [打开 SynoFrame 工作台](https://synoframe.com/)。若没有在右侧打开，请选『打开右侧面板 → 打开浏览器』，粘贴 `https://synoframe.com/`。在右侧点『登录 / 注册』，已登录请保留页面。」只在需要登录时保留最后一句。若原标签已打开，只需展开。无法观察面板时请用户打开后回复「已打开」，再检查一次当前任务的浏览器能力。若仍不可控，说明还没连接，保留任务。手动入口没有配对信息，不能用它代替原邀请。仅重试连接时不让用户重新登录。
+
+独立浏览器或自动化测试截图无法证明 WorkBuddy 右栏已打开。不要为此下载其他浏览器或技能。没有实际宿主调用记录时，在开始安装项目依赖或恢复开发时立即补做并报告结果。独立 MCP 程序不能自行控制 WorkBuddy 窗口，受宿主限制时如实提示。
 
 <a id="project-dependencies"></a>
 ## 项目依赖安装
 
-先展开工作台，立即编写界面和交互，并行核对公开规范、SDK 版本与 DCAPI 文档。查文档、写服务代码都无需本机先装 SDK。纯查询无需安装项目依赖。按实际需求和正式骨架维护 package.json，保留规定的 SDK 及 overrides。依赖清单确定后再一次性准备，不要先单装 web-dc-api，也不删 SDK、伪造类型或模拟云服务。
+先展开工作台并核实登录确认，之后编写界面和交互，并行核对公开规范、SDK 版本与 DCAPI 文档。查文档、写服务代码都无需本机先装 SDK。纯查询无需安装项目依赖。按实际需求和正式骨架维护 package.json，保留规定的 SDK 及 overrides。依赖清单确定后再一次性准备，不要先单装 web-dc-api，也不删 SDK、伪造类型或模拟云服务。
 
 使用已安装 Skill 的脚本。Windows 采用参数数组或 PowerShell 引号。下列命令分阶段使用，不要连跑。
 
@@ -245,7 +249,7 @@ node "<skill>/scripts/install-dependencies.mjs" status "<project>" TASK_ID
 <a id="unclaimed-invitation"></a>
 ### 登录后仍未配对
 
-公开入口 `https://synoframe.com/?agent=workbuddy` 可登录，账号已登录不等于当前任务已连接 MCP。页面显示「已登录，等待助手连接」或工具返回 `invitation_unclaimed` 时由助手执行以下恢复，无需用户重新登录。
+公开入口 [打开 SynoFrame 工作台](https://synoframe.com/) 和助手导航的 `https://synoframe.com/?agent=workbuddy` 均可登录，账号已登录不等于当前任务已连接 MCP。页面显示「已登录，等待助手连接」或工具返回 `invitation_unclaimed` 时由助手执行以下恢复，无需用户重新登录。
 
 - 先加载当前任务的内置浏览器能力，选中原 SynoFrame 右栏标签。钱包正在验证时等验证完成，再继续。保留本机源码，不把登录成功当成代码已同步。
 - 直接使用宿主 MCP 时，取当前会话错误返回的 `recovery.browserUrl`，旧服务取本次原 `browserUrl`。校验其与原邀请一致，以及主流程的回环地址格式、会话和有效期，随后在同一标签导航一次，保留完整片段。不要用公开地址或去掉片段的地址替代，不申请第二个未过期会话。链接只交给受控浏览器，不发到聊天、不持久保存。
@@ -255,7 +259,7 @@ node "<skill>/scripts/install-dependencies.mjs" status "<project>" TASK_ID
 
 ### 未登录及导航受阻时继续读取开发规范
 
-MCP 页面握手无需账号，跳过登录也应正常完成配对。宿主工具不能导航邀请页属于浏览器能力或权限问题，不能用登录解决。保留失败工具及实际错误，只恢复一次，不绕过宿主限制。公开规范查询独立进行，不能因此放弃 SynoFrame 的 DCAPI 实现。
+MCP 页面握手无需账号，配对后再确认登录。宿主工具不能导航邀请页属于浏览器能力或权限问题，不能用登录解决。保留失败工具及实际错误，只恢复一次，不绕过宿主限制。公开规范查询独立进行，不能因此放弃 SynoFrame 的 DCAPI 实现。
 
 已有 MCP 工具时，不传 sessionId 读 synoframe_get_app_spec，再按该 revision 查询 get_dcapi_docs 的 guide 和 types。无工具时可用已安装技能执行以下只读查询，将关键字换成所需模块或方法。
 
@@ -267,7 +271,7 @@ node "<skill>/scripts/connect-mcp.mjs" development-context "KeyValue" "pay" "AIP
 
 片段不足时用 `node "<skill>/scripts/connect-mcp.mjs" development-page types OFFSET REVISION` 读取完整声明页，guide 同理。OFFSET 使用 spec.sdk.index 的位置、片段或上一页返回的 nextOffset，REVISION 必须沿用 development-context 返回的真实 revision。每页校验发布版本及文件摘要，nextOffset 为 null 时结束。SPEC_CHANGED 表示网站已升级，重新读取开发上下文并核对差异，不能拼接不同版本的接口。
 
-聊天分别反馈 MCP 服务是否可调用、右栏是否配对、公开规则是否核验及账号是否就绪。只读取到公开资料时也应按规则完成可实现的 DCAPI 代码，未知身份保持待配置。若规范本身也不可达，可先做独立界面，明确待核验及待实现能力，不能声称已完成云端接入。恢复配对及登录后再接续原代码，无需重新开发。
+分别报告服务、右栏配对、公开资料与登录确认状态。恢复配对及确认登录后再接续原任务。
 
 若配置已更新但运行版本不同，按[版本核对与升级](#version-check)自动重连、核验并在允许时使用临时连接。不要用公开查询、另起进程或示例版本掩盖旧服务。
 
@@ -297,7 +301,7 @@ In a fresh conversation with automatic Skill selection enabled, ask “做一个
 
 ## Upgrade to the project tools
 
-Update a marketplace installation through the same source. Keep compatible manual installations. When updating MCP, use the recommended launcher or its matching offline binary. Restart the host's MCP server. If you are developing from the SynoFrame source repository, run `bash skills/synoframe/scripts/install-local-mcp.sh` with Go 1.25.7 or later. Restart the host's stdio server and install the matching skill directory. Check for `synoframe_get_dcapi_docs`, `synoframe_validate_app` and the v3 compatibility manifest. Confirm `tools/list` includes `source` on download and `reviewedRemoteCid` on sync. The widget needs persistent IndexedDB and localStorage for app editing. A separate browser or host profile can use a different storage partition. The separate `mcp/server.mjs` template demo does not implement app development.
+Update a marketplace installation through the same source. Keep compatible manual installations. When updating MCP, use the recommended launcher or its matching offline binary. Restart the host's MCP server. Check for `synoframe_get_dcapi_docs`, `synoframe_validate_app` and the v3 compatibility manifest. Confirm `tools/list` includes `source` on download and `reviewedRemoteCid` on sync. The widget needs persistent IndexedDB and localStorage for app editing. A separate browser or host profile can use a different storage partition.
 
 For subsequent SDK or compatibility updates within this protocol, deploy the complete web build including `generation-revision.json` and `assets/dcapi-*.txt`. Prompt changes only affect the optional reference tool. Keep the entry HTML and revision marker fresh at the CDN. A pinned `SYNOFRAME_HTML` must be updated with its assets. Set `SYNOFRAME_CONNECT_DOMAINS` to space-separated additional explicit origins when using a different DC deployment.
 

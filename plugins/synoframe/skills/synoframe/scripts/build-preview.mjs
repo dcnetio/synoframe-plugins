@@ -488,8 +488,16 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     allowPositionals:true, strict:true,
   });
   if (!root || ([values.check,values.smoke,values["test-only"]].filter(Boolean).length > 1) || (!values.check && !paths.length)) throw Error("Usage: node build-preview.mjs [--check | --test-only | --smoke] [--deps-from PREVIOUS_EXPORT] -- EXPORT_DIR index.html package.json src/main.tsx ...");
-  const result = values.check
-    ? await checkEnvironment(root, values["deps-from"])
-    : await buildPreview(root, paths, values["deps-from"], {smoke:values.smoke,testOnly:values["test-only"]});
-  console.log(JSON.stringify(result));
+  try {
+    const result = values.check
+      ? await checkEnvironment(root, values["deps-from"])
+      : await buildPreview(root, paths, values["deps-from"], {smoke:values.smoke,testOnly:values["test-only"]});
+    console.log(JSON.stringify(result));
+  } catch (error) {
+    const chatGuide=String(error.message).startsWith("PREVIEW_CHECK_FAILED")
+      ? {key:"render",message:"页面已经编译，但首屏检查未通过。我会先检查加载和渲染问题，修复后再交付预览。"}
+      : {key:"build",message:"本机预览尚未准备好。我会先核对依赖和构建错误，再重新检查页面。"};
+    console.error(JSON.stringify({status:"failed",chatGuide,error:error.message}));
+    process.exitCode=1;
+  }
 }

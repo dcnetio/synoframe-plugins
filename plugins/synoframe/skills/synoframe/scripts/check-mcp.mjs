@@ -3,7 +3,7 @@
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import { expectedVersion, skillVersion, minimumMcpVersion, maximumMcpVersionExclusive, workBuddyPin, bundledNpxCli } from "./connect-mcp.mjs";
+import { expectedVersion, skillVersion, minimumMcpVersion, maximumMcpVersionExclusive, workBuddyPin, bundledNpxCli, manualPanelGuide } from "./connect-mcp.mjs";
 import { compare, stable, getUpdates, resolvePolicy } from "./update-policy.mjs";
 
 const [host,...args] = process.argv.slice(2);
@@ -189,19 +189,43 @@ function panelStep({action,runningVersion}) {
   if (["reload_and_recheck","reload_or_check_binary"].includes(action))
     return {step:"reload",nextStep:"由助手用宿主提供的单项重连一次，刷新工具并复查 serverVersion。仍未生效时检查提供方和原更新渠道，保留当前任务。"};
   if (!["matched","compatible","verify_local_build","offer_update"].includes(action))
-    return {step:"resolve_version",nextStep:"按 action 处理版本问题，重新核验运行版本。右栏工作台已先显示，仅暂缓申请 MCP 邀请。"};
+    return {step:"resolve_version",nextStep:"按 action 处理版本问题，重新核验运行版本。先核实右栏是否可见，暂缓申请 MCP 邀请。"};
   return {step:"check_panel", nextStep:
-    (host === "workbuddy" ? "先查 workbuddy-browser-use，缺少时按右栏检查核对宿主内置网址预览的能力和时机。" : "核对宿主可见浏览器。") +
+    (host === "workbuddy" ? "使用当前任务的内置浏览器工具。不可用时按右栏检查核对宿主设置。" : "核对宿主可见浏览器。") +
     "复用本任务工作台。仅在纯浏览器模式且无会话时调用 synoframe_open_widget，再导航到完整 browserUrl，分别核对可见性和握手。"};
+}
+// Explain only a verified blocker. A saved pin cannot establish which
+// executable is running, and a working provider can be hidden by a proxy.
+function workspaceGuide({action,runningVersion}) {
+  if (unavailable) {
+    const messages={
+      disabled:"当前任务里的 SynoFrame 已停用。需要继续时，请在宿主中启用原来的 SynoFrame，再回到这里说「继续」。",
+      multiple:"发现多个 SynoFrame 配置。我会先核对当前任务用的是哪一个，保留已有配置和草稿。",
+      unknown:"还没确认当前任务可用的 SynoFrame 服务。我会先核对连接器状态，暂时不用重新登录。"
+    };
+    if (messages[registration]) return {key:"provider_"+registration,message:messages[registration]};
+    if (registration==="configured" && !sessionEligible)
+      return {key:"provider_unavailable",message:"当前任务还没连上已有的 SynoFrame 服务。我会先检查原插件或连接器，请保留工作台页面。"};
+    return;
+  }
+  if (action==="update_skill")
+    return {key:"update_skill",message:"当前 Skill 与连接器版本不兼容。请通过原安装渠道更新 SynoFrame 技能，保留已有工作台和草稿。"};
+  if (!runningVersion || compare(runningVersion.split("-")[0],update.minimum)>=0) return;
+  const stale = action==="reload_and_recheck" && pin && compare(pin,update.minimum)>=0;
+  const reason = "当前任务运行的 MCP 是 "+runningVersion.split("-")[0]+"，本版技能需要 "+update.minimum+" 或更高的兼容版本。";
+  const step = stale ? "配置已更新，我会先核对当前任务能否重新连接。" :
+    "我会先检查原安装渠道的更新方式，请保留当前页面，无需重复登录。";
+  return {key:stale?"reload_provider":"update_provider",message:reason+step};
 }
 const runtime = versionCheck(supplied);
 console.log(JSON.stringify({ host, scope: supplied ? "host-reported-version" : "local-config-only", registration, entries,sessionEligible,
   skillVersion, minimumMcpVersion, maximumMcpVersionExclusive, recommendedMcpVersion:expectedVersion,
   expectedVersion, ...(online ? {update} : {}), ...runtime,
-  ...(workspace ? {panel:{
+  ...(workspace ? {chatGuide:workspaceGuide(runtime),panel:{
+    manualFallback:manualPanelGuide(host),
     firstAction: host === "workbuddy"
-      ? "先在当前 WorkBuddy 任务展开或复用右侧内置浏览器，在同一标签显示 https://synoframe.com/?agent=workbuddy；不要等待 MCP、版本检查或登录。先加载 workbuddy-browser-use 技能，再按文档调用实际工具，技能名称未必是工具名称。确认右栏可见并在聊天报告结果后再按 step 处理，勿等项目依赖安装。"
-      : "先在当前宿主的可见内置浏览器展开或复用 SynoFrame 工作台，再按 step 处理。不要把右栏显示当作 MCP 已连接。",
+      ? "先在当前 WorkBuddy 任务展开或复用右侧内置浏览器，在同一标签显示 https://synoframe.com/?agent=workbuddy；不要等待 MCP、版本检查或登录。直接使用当前任务提供的内置浏览器工具，不可用时立即在聊天转述 manualFallback.message，按右栏检查说明处理。确认右栏可见并在聊天报告结果后再按 step 处理，勿等项目依赖安装。"
+      : "先在当前宿主的可见内置浏览器展开或复用 SynoFrame 工作台，打不开时立即在聊天转述 manualFallback.message。不要把右栏显示当作 MCP 已连接。",
     ...panelStep(runtime),
   }} : {}),
   sessionNpx: process.platform==="win32" ? !!bundledNpxCli() : npx,
