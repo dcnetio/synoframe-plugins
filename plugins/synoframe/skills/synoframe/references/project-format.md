@@ -53,7 +53,7 @@ After user authorization, pass the same `expectedRevision`, original `remoteRevi
 
 ## Account panel
 
-有业务后台、数据管理、留言或客服的应用，在个人中心提供可见的「账户信息」入口。正式 starter 已包含 src/components/DCAccountPanel.tsx 和 #/dc-account 兜底入口。在 DCProvider 内使用该组件或由个人中心链接到账户页。保留 App.tsx 之外的入口与用户已有定制。旧应用可按现有架构在登录后显示 dcStatus.publicKey（即 dc.publicKey.string()）并提供复制全文按钮，标注「DC地址（我的公钥）」。显示当前应用 ID。主账号 parentAccount 不能代替当前应用地址。登录恢复、切换账号、退出时核对地址变化。不要在前端硬编码管理员、用本地标记代替 DC 权限或自动发送地址。后台管理界面应根据相应 DC 授权开放。留言与客服管理还要检查互动管理入口，interactionPanel=false 时检查实际实现。
+凡支持用户登录的应用，登录及恢复会话后，桌面和移动端的头像、用户名都要能点击进入个人中心，提供可见的「我的」入口。不要在用户名旁放快捷退出，不能把退出绑定到头像、用户名或其父容器。仅在个人中心单独提供「退出登录」，确认后才调用 logout，取消时保留登录态。在个人中心提供可见的「账户信息」入口。正式 starter 已包含 src/components/DCAccountPanel.tsx 和 #/dc-account 兜底入口。在 DCProvider 内使用该组件或由个人中心链接到账户页。保留 App.tsx 之外的入口与用户已有定制。旧应用可按现有架构在登录后显示 dcStatus.publicKey（即 dc.publicKey.string()）并提供复制全文按钮，标注「DC地址（我的公钥）」。显示当前应用 ID。主账号 parentAccount 不能代替当前应用地址。登录恢复、切换账号、退出时核对地址变化。不要在前端硬编码管理员、用本地标记代替 DC 权限或自动发送地址。后台管理界面应根据相应 DC 授权开放。留言与客服管理还要检查互动管理入口，interactionPanel=false 时检查实际实现。
 
 ## Local draft
 

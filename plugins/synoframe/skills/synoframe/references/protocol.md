@@ -105,6 +105,8 @@ Payment checkStatus values are -1 draft, 1 pending, 2 approved, 3 rejected. A bo
 
 ## Manager access
 
+旧客服需要委派时，核对 managers.canUpgradeSupport、实时 workspaceConfig.actions 和 plan 工具参数。均支持时用 action=upgradeSupportTopics 单独预演，无其他业务参数。列出每项 changes 的原主题、新主题及开关。只更新草稿，旧记录仍由作者在工作台「留言与对话」查看。明确确认后才执行，重新导出合并、核对实际读写和入口。新主题初始化、管理员授权与发布各自确认。主题占用、状态未知、自定义组件或混合授权时，保留现有实现，先检查对应读写代码，不能只改主题名。旧留言板与商品授权不使用该操作。
+
 1. 仅主题作者在工作台发起。核实当前会话、应用 ID 和记录。实时规范和工具都支持 grantManager 时，使用 get_workspace_config 的 section=managers。只给相关应用一次简短提示，可跳过。已有管理员不重复催促。用户明确要加另一人时继续。不要因为登录、仅查询或看见一个地址就写权限。
 2. 直接告诉开发者「请让要成为管理员的人登录『应用名』（应用 ID），在个人中心 → 账户信息，复制『DC地址（我的公钥）』发给你。请把完整地址粘贴到这里。不要发主账号 pubkey、助记词、私钥、验证码或密码。」同一个人在不同应用的公钥可能不同。开发者本人也可用目标应用里的登录身份。避免复制 SynoFrame 账号地址。只使用用户明确提供的公钥，不从代码、历史记录、联系人或网页推测。
 3. 用户给出地址后按原样传 pubkey，先调用 get_workspace_config(section=managers, pubkey)。读取 managers.scopes，仅使用 ready=true 且可核实的项。主题未就绪时先单独预演并确认 initializeThemes，再重读。已有 permission=4 时先检查配套权限。ledgerMissing 表示缺少当前订单账本，先核对初始化。accessConflict、unavailable、未知结果、已有其他角色或授权受限时停止该项，分别报告已核实与未核实的权限。地址格式错误、主账号或未查到账号时引导从目标应用重新复制。链上能查到子账号不能证明来源应用或持有人。
