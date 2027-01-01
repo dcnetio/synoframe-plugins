@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@dcnetio/synoframe-mcp@0.3.21"
+        "@dcnetio/synoframe-mcp@0.3.22"
       ],
       "env": {
         "SYNOFRAME_ORIGIN": "https://synoframe.com"

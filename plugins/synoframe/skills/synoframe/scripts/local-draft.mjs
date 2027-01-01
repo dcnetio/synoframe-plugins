@@ -9,7 +9,7 @@ const blank = "export default function App() { return null; }";
 const entry = "src/App.tsx";
 const packageJson = {
   name:"synoframe-local", private:true, type:"module",
-  scripts:{build:"vite build", postbuild:'node -e "console.log(\'SynoFrame 本机构建完成。请在后台检查首屏和关键交互，保留右侧工作台。可见测试前先在聊天说明开发尚未完成和正在检查的项目。构建成功不证明已接入云端。开发规范及 DCAPI 文档无需登录，请核对实际服务代码、配置读取和待配置状态。请切回工作台，调用 synoframe_list_apps 复核当前账号和登录确认。请在聊天说明必须登录 SynoFrame 并完成环境配置，否则部分功能无法正常使用。登录后接续同步草稿和预览，检查配置。\')"', preview:"vite preview --host 127.0.0.1"},
+  scripts:{build:"vite build", postbuild:'node -e "console.log(\'SynoFrame 本机构建完成。请在后台检查首屏和关键交互，保留右侧工作台。可见测试前先在聊天说明开发尚未完成和正在检查的项目。构建成功不证明已接入云端。开发规范及 DCAPI 文档无需登录，请核对实际服务代码、配置读取和待配置状态。请切回工作台，调用 synoframe_list_apps 复核当前账号和登录确认。只在聊天向开发者说明实际依赖的配置和未验证项。登录后接续同步草稿和预览，检查配置。\')"', preview:"vite preview --host 127.0.0.1"},
   dependencies:{react:"19.3.1","react-dom":"19.3.1","react-is":"19.3.1","react-router-dom":"7.18.8"},
   devDependencies:{vite:"6.4.6",typescript:"6.0.3","@types/react":"19.3.4","@types/react-dom":"19.3.0"},
 };
@@ -39,7 +39,7 @@ async function textFile(root,name,budget) {
 // service binding files are merged separately against the fresh real export.
 export function portableDraftPath(name) {
   return typeof name === "string" &&
-    (name===entry || /^src\/(?:app|services)\/.+\.(?:[jt]sx?|css|svg|json)$/.test(name) ||
+    (name===entry || /^src\/(?:app|services|components|pages|hooks|styles|layouts|features|routes|views|assets|lib|stores?|i18n)\/.+\.(?:[jt]sx?|css|svg|json)$/.test(name) ||
       /^src\/entities\/[A-Z]\w*\.entity\.ts$/.test(name) || /^src\/scripts\/init_keyvalue_[\w-]+\.json$/.test(name)) &&
     !/[\\:\x00-\x1f]/.test(name) && !name.split("/").some(part=>!part || part.startsWith(".") ||
       ["node_modules","dist","__proto__"].includes(part.toLowerCase()) || /[. ]$/.test(part) ||

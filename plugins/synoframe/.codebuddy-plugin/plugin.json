@@ -1,6 +1,6 @@
 {
   "name": "synoframe",
-  "version": "0.3.21",
+  "version": "0.3.22",
   "description": "用架码开发应用、网站和 Web App，写个小工具也可接入支付和 AI 模型。一键发布到去中心化云，免部署服务器，使用默认链接无需自购域名或 SSL 证书。",
   "author": {
     "name": "SynoFrame"

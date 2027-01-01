@@ -1,26 +1,36 @@
 // Local inventory is read-only. --online enables signed public update checks and caching. Only the active host can supply its live serverVersion.
 // Never execute a configured command, load code from a profile or print paths, credentials or custom settings.
-import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import { expectedVersion, skillVersion, minimumMcpVersion, maximumMcpVersionExclusive, workBuddyPin, bundledNpxCli, manualPanelGuide } from "./connect-mcp.mjs";
+import { expectedVersion, skillVersion, minimumMcpVersion, maximumMcpVersionExclusive, workBuddyPin, inWorkBuddyConnector, bundledNpxCli, manualPanelGuide } from "./connect-mcp.mjs";
 import { compare, stable, getUpdates, resolvePolicy } from "./update-policy.mjs";
 
 const [host,...args] = process.argv.slice(2);
 const online = args.includes("--online");
 const workspace = args.includes("--workspace");
 const unavailable = args.includes("--unavailable");
-const remaining = args.filter(v=>!["--online","--refresh","--no-cache-write","--workspace","--unavailable"].includes(v));
+const hostConnector = args.includes("--connector-enabled");
+const marketplaceFailed = args.includes("--marketplace-failed");
+// This signal comes from the task after one unsuccessful refresh. A saved
+// switch or installed plugin cannot prove that a task has navigation tools.
+const browserUnavailable = args.includes("--browser-unavailable");
+if (browserUnavailable && (host !== "workbuddy" || !workspace || unavailable || marketplaceFailed || online))
+  process.exit(2);
+if ((hostConnector || marketplaceFailed) && host !== "workbuddy") process.exit(2);
+const remaining = args.filter(v=>!["--online","--refresh","--no-cache-write","--workspace","--unavailable","--browser-unavailable","--connector-enabled","--marketplace-failed"].includes(v));
+// Marketplace refresh errors happen before npx. They do not prove the service is absent.
+if (marketplaceFailed && (!workspace || unavailable || online || remaining.length)) process.exit(2);
 if (unavailable && (!workspace || remaining.length)) process.exit(2);
 if (remaining.length>1 || (!online && (args.includes("--refresh") || args.includes("--no-cache-write")))) process.exit(2);
 if (!["workbuddy", "codex", "dsh-desktop", "dsh-web"].includes(host)) {
-  console.error("Usage: node check-mcp.mjs workbuddy|codex|dsh-desktop|dsh-web [serverVersion] [--workspace [--unavailable]] [--online [--refresh] [--no-cache-write]]");
+  console.error("Usage: node check-mcp.mjs workbuddy|codex|dsh-desktop|dsh-web [serverVersion] [--connector-enabled] [--workspace [--unavailable | --browser-unavailable | --marketplace-failed]] [--online [--refresh] [--no-cache-write]]");
   process.exit(2);
 }
 const home = homedir();
 const entries = [];
 let uncertain = false;
-function read(path, parse = JSON.parse) {
+function read(path, parse = JSON.parse, optional = false) {
   try {
     const stat = statSync(path);
     if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw Error();
@@ -28,47 +38,125 @@ function read(path, parse = JSON.parse) {
     if (parse === JSON.parse && !object(value)) throw Error();
     return value;
   } catch (e) {
-    if (e.code !== "ENOENT") uncertain = true;
+    if (!optional && e.code !== "ENOENT") uncertain = true;
     return undefined;
   }
 }
 const object = x => x && typeof x === "object" && !Array.isArray(x);
 const pluginName = /^synoframe(?:@|$)/i;
 const alias = /(?:@dcnetio\/synoframe-mcp(?:@|\b)|synoframe-local-mcp\b)/i;
-function add(source, disabled = false, npm = false, pin) {
-  entries.push({ source, disabled, npm, configuredVersion:typeof pin === "string" && stable.test(pin) ? pin : undefined });
+function add(source, disabled = false, npm = false, pin, server) {
+  entries.push({ source, disabled, npm, server, configuredVersion:typeof pin === "string" && stable.test(pin) ? pin : undefined });
 }
 let standardWorkBuddy = false;
 let standardCodex = false;
 
+let skillNotice;
+let browserPlugin = "unknown";
+// A saved preference is not proof of tool availability in the current task.
+// Ignore unreadable or ambiguous preferences independently of MCP registration.
+function browserControl() {
+  const path = join(home, ".workbuddy", "settings.json");
+  try {
+    if (!lstatSync(path).isFile()) return "unknown";
+    const plugins = read(path, JSON.parse, true)?.enabledPlugins;
+    if (!object(plugins)) return "unknown";
+    const keys = Object.keys(plugins).filter(k => k.startsWith("browser-use@"));
+    if (keys.length !== 1 || typeof plugins[keys[0]] !== "boolean") return "unknown";
+    return plugins[keys[0]] ? "enabled" : "disabled";
+  } catch { return "unknown"; }
+}
+// Local WorkBuddy state is only a hint. Never select a different account or
+// expose profile IDs, settings or any other fields from the state file.
+function connectorSwitch(root) {
+  const dir = join(root,"connectors");
+  try {
+    const profiles = readdirSync(dir,{withFileTypes:true}).filter(d =>
+      d.isDirectory() && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(d.name));
+    if (!profiles.length) return;
+    if (profiles.length !== 1) { uncertain = true; return; }
+    const path = join(dir,profiles[0].name,"connector-states.v3.json");
+    if (!lstatSync(path).isFile()) { uncertain = true; return; }
+    const state = read(path);
+    if (!Array.isArray(state?.enabled) || !state.enabled.every(id => typeof id === "string") ||
+        !object(state.userDisabled)) { uncertain = true; return; }
+    const ids = ["synoframe","synoframe-mcp"];
+    if (ids.some(id => state.userDisabled[id] === true)) return "disabled";
+    if (ids.some(id => id in state.userDisabled && state.userDisabled[id] !== false)) { uncertain = true; return; }
+    if (ids.some(id => state.enabled.includes(id))) return "enabled";
+  } catch (error) {
+    if (error.code !== "ENOENT") uncertain = true;
+  }
+}
+
 function workbuddy() {
   const root = join(home, ".workbuddy");
+  // Installed files do not establish whether either Skill is enabled.
+  if (["synoframe", "synoframe__skillhub"].every(dir => {
+    const md = read(join(root, "skills", dir, "SKILL.md"), String, true);
+    const header = md?.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+    return header && /^name: synoframe$/m.test(header);
+  })) skillNotice = "发现 WorkBuddy 和 SkillHub 两份同名独立技能，启用状态待核实。若重复触发，请在技能管理中只启用一份。";
+
   const config = read(join(root, "mcp.json"));
   const disabled = config?.disabledMcpServers ?? [];
-  const pluginKey = "plugin:synoframe:synoframe";
-  const pluginDisabled = Array.isArray(disabled) && disabled.includes(pluginKey);
-  const disabledOnly = pluginDisabled && config.mcpServers === undefined;
+  const keys = new Set();
+  if (!Array.isArray(disabled)) uncertain = true;
+  else for (const key of disabled) {
+    if (typeof key === "string") keys.add(key.toLowerCase());
+    else uncertain = true;
+  }
+  const services = ["synoframe","synoframe-mcp"];
+  const plugins = services.map(id => "plugin:synoframe:" + id);
+  const state = hostConnector ? "enabled" : connectorSwitch(root);
+  const pluginDisabled = plugins.some(id => keys.has(id));
+  const connectorDisabled = keys.has("synoframe-mcp") || keys.has(plugins[1]);
+  const disabledOnly = (pluginDisabled || connectorDisabled) && config.mcpServers === undefined;
   if (config && Object.keys(config).length && !disabledOnly && !object(config.mcpServers)) uncertain = true;
-  if (!Array.isArray(disabled) || disabled.some(name => typeof name !== "string")) uncertain = true;
+  const bundled = inWorkBuddyConnector();
+  let explicitPlugins = 0;
   for (const [name, item] of Object.entries(config?.mcpServers ?? {})) {
     if (!object(item)) { uncertain = true; continue; }
+    const id = name.toLowerCase();
+    const plugin = plugins.includes(id);
     const command = [item.command, ...(Array.isArray(item.args) ? item.args : [])].filter(v => typeof v === "string").join(" ");
-    if (name === pluginKey || name.toLowerCase() === "synoframe" || alias.test(command)) {
-      const standard = name === "synoframe" && workBuddyPin(item);
-      if (standard) standardWorkBuddy = true;
-      add("service", item.disabled === true || item.enabled === false ||
-        (Array.isArray(disabled) && disabled.some(key => String(key).toLowerCase() === name.toLowerCase())), /\bnpx\b/i.test(command),
-        standard?.pin);
-    }
+    if (!plugin && !services.includes(id) && !alias.test(command)) continue;
+    if (plugin) explicitPlugins++;
+    const managed = id === "synoframe-mcp" || id === plugins[1];
+    const off = item.disabled === true || item.enabled === false || keys.has(id) ||
+      (managed && state === "disabled");
+    // Only an enabled manual registration can be edited by the standalone helper.
+    const standard = !bundled && !off && name === "synoframe" && workBuddyPin(item);
+    if (standard) standardWorkBuddy = true;
+    add(plugin ? "plugin" : "service", off, /\bnpx\b/i.test(command), standard?.pin,
+      managed ? "synoframe-mcp" : id === "synoframe" ? id : undefined);
   }
-  if (Array.isArray(disabled) && disabled.some(key => String(key).toLowerCase() === "synoframe") && !entries.length) uncertain = true;
   const registry = read(join(root, "plugins", "installed_plugins.json"));
   if (registry && !object(registry.plugins)) uncertain = true;
-  for (const [key, value] of Object.entries(registry?.plugins ?? {})) {
-    if (pluginName.test(key) && (!Array.isArray(value) || value.length)) add("plugin", pluginDisabled);
+  if (workspace && !marketplaceFailed && object(registry?.plugins)) {
+    const records = Object.entries(registry.plugins).filter(([key])=>key.startsWith("browser-use@"));
+    // Registration, the opt-in switch and usable task tools are independent.
+    if (!records.length) browserPlugin = "not_listed";
+    else if (records.length === 1 && Array.isArray(records[0][1])) {
+      const rows = records[0][1];
+      if (!rows.length) browserPlugin = "not_listed";
+      else if (rows.every(object)) browserPlugin = "listed";
+    }
   }
-  // The disabled key can outlive the plugin cache. Never infer consent to start a fallback.
-  if (pluginDisabled && !entries.length) add("plugin", true);
+  const installed = Object.entries(registry?.plugins ?? {}).filter(([key,value]) =>
+    pluginName.test(key) && (!Array.isArray(value) || value.length));
+  // A namespaced server and its single installation record refer to the same plugin.
+  for (let i = explicitPlugins; i < installed.length; i++) add("plugin", pluginDisabled);
+  if ((state || bundled || connectorDisabled) && !entries.some(item => item.server === "synoframe-mcp"))
+    add("connector", state === "disabled" || connectorDisabled, false, undefined, "synoframe-mcp");
+  if (state === "enabled" && !entries.some(item => item.server === "synoframe-mcp" && !item.disabled))
+    uncertain = true;
+  // A disabled key can outlive its cached entry. Never start a fallback on that basis.
+  if (!entries.length && pluginDisabled) add("plugin", true);
+  if (!entries.length && services.some(id => keys.has(id))) uncertain = true;
+  entries.sort((a,b) => Number(a.disabled) - Number(b.disabled) ||
+    Number(b.server === "synoframe-mcp") - Number(a.server === "synoframe-mcp"));
+  if (entries[0]?.server === "synoframe-mcp") standardWorkBuddy = false;
 }
 
 function codex() {
@@ -135,16 +223,27 @@ const npx = (process.env.PATH || "").split(delimiter).filter(isAbsolute).some(di
     return statSync(path).isFile();
   } catch { return false; }
 });
-const registration = entries.length > 1 ? "multiple" : uncertain ? "unknown" :
+const activeCount = host === "workbuddy" ? entries.filter(item => !item.disabled).length : entries.length;
+const registration = activeCount > 1 ? "multiple" : uncertain ? "unknown" :
   !entries.length ? "not_found" : entries[0].disabled ? "disabled" : "configured";
+const preferConnector = host === "workbuddy" && !uncertain &&
+  entries.filter(item => !item.disabled && item.server === "synoframe-mcp").length === 1;
+const preferredServer = preferConnector ? "synoframe-mcp" :
+  registration === "configured" ? entries[0].server : undefined;
+// WorkBuddy exposes manual servers as task tools, not marketplace plugins.
+// Never construct a tool name from a user-defined alias or profile value.
+const manualWorkBuddy = host === "workbuddy" && preferredServer === "synoframe" &&
+  entries[0].source === "service";
+const manualCapability = "mcp__synoframe__synoframe_get_capabilities";
 const pin = entries[0]?.configuredVersion;
-const sessionEligible = registration === "not_found" || (registration === "configured" &&
-  (standardWorkBuddy || standardCodex) && !!pin && compare(pin,maximumMcpVersionExclusive)<0);
+const sessionEligible = !marketplaceFailed && (registration === "not_found" || (registration === "configured" &&
+  (standardWorkBuddy || standardCodex) && !!pin && compare(pin,maximumMcpVersionExclusive)<0));
 const supplied = remaining[0];
 const feed = online ? await getUpdates({refresh:args.includes("--refresh"),readOnly:args.includes("--no-cache-write")}) :
   {source:"local",data:null};
 const update = resolvePolicy({skillVersion,minimumMcpVersion,maximumMcpVersionExclusive,expectedVersion},feed,supplied);
 function route(base,local) {
+  if (preferConnector && !local) return "update_connector";
   const configured = entries[0]?.configuredVersion;
   if (local || registration !== "configured") return "review_connector";
   if (standardWorkBuddy && compare(configured,maximumMcpVersionExclusive)>=0) return "review_connector";
@@ -170,18 +269,32 @@ function versionCheck(value) {
 }
 // Guidance only. A local inventory cannot navigate a host panel or attest its visibility.
 function panelStep({action,runningVersion}) {
-  if (!["configured","not_found"].includes(registration))
+  if (marketplaceFailed) {
+    if (preferredServer) return {step:"verify_runtime",
+      nextStep:"保留当前任务的原连接。新任务只核验已有的 " + preferredServer + "，按实际工具来源调用 synoframe_get_capabilities，成功后继续原任务。不重复刷新市场或启动临时副本。"};
+    return {step:"check_registration",
+      nextStep:"只读核实当前任务的连接器、延迟工具和独立 MCP。停用或状态不明时先核实，独立 Skill 仅在宿主和本机均确认没有服务后再按首次接入流程处理。不要切换 npm 源或清空缓存。"};
+  }
+  if (!preferConnector && !["configured","not_found"].includes(registration))
     return {step:"check_registration",nextStep:"保留已有配置，核实服务开关、来源冲突或读取权限，不启用临时副本。"};
   if (action === "update_skill") return {step:"update_skill",nextStep:"通过原渠道更新 Skill 并复查，不降级 MCP。"};
+  if (preferConnector && (unavailable || action === "verify_runtime"))
+    return {step:unavailable ? "host_recovery" : "verify_runtime",
+      nextStep:"复用已有任务的原连接。新任务自动选择 synoframe-mcp，只调用该来源的 synoframe_get_capabilities。不可达时通过 WorkBuddy 重连一次，刷新工具并复查。不安装独立服务。"};
   if (unavailable) {
+    if (manualWorkBuddy && !sessionEligible) return {step:"host_recovery",
+      nextStep:"仅在 WorkBuddy 的 MCP 管理中核实已有的 synoframe，单项重连并刷新工具最多一次。用 ToolSearch 的 tool_names 精确查 "+manualCapability+"，核对来源后实际调用。仍缺失则保留草稿并暂停。不要调用市场插件重连、执行配置中的命令、另起副本或换用其他生成工具。"};
     if (!sessionEligible) return {step:"host_recovery",nextStep:"通过原宿主检查并更新已启用的连接器或插件，刷新工具后核实能力，不另装副本。"};
     const missing = registration === "not_found";
     const args = ["ensure",host,...(online ? ["--online"] : []),...(missing ? [] : ["--fixed-tools"])];
     return {step:missing ? "install" : "start",helperArgs:args,
       ...(host==="workbuddy" && (missing || compare(pin,update.minimum)<0) ? {persistArgs:[...args,"--persist"]} : {}),
-      nextStep:"独立 Skill 确认无可用连接后，完整开发且有配置权限时优先 persistArgs 或宿主注册接口，刷新并复查。临时连接使用 helperArgs，内置右栏追加 --host-panel，后台再加 --task-input。纯公开查询仅加 --public-only。"};
+      nextStep:(host === "workbuddy" && missing ? "先确认当前任务无 synoframe-mcp 连接器和已有 synoframe 服务，再引导下载独立 MCP 并注册为 synoframe。" : "") +
+        "独立 Skill 确认无可用连接后，完整开发且有配置权限时优先 persistArgs 或宿主注册接口，刷新并复查。临时连接使用 helperArgs，默认使用内置右栏，后台再加 --task-input。纯公开查询仅加 --public-only。"};
   }
-  if (action === "verify_runtime") return {step:"verify_runtime",nextStep:"先发现并调用 synoframe_get_capabilities。已有服务未启动时由助手单项启动或重连一次。仍不可用时用 --workspace --unavailable 复查，不虚构运行版本。"};
+  if (action === "verify_runtime") return {step:"verify_runtime",nextStep:
+    (host==="workbuddy" ? "先在当前任务查询 synoframe-mcp 的开关和延迟工具。已启用时追加 --connector-enabled 复查并优先用它，否则复用已有的 synoframe。" : "") +
+    "先发现并调用 synoframe_get_capabilities。已有服务未启动时由助手单项启动或重连一次。仍不可用时用 --workspace --unavailable 复查，不虚构运行版本。"};
   if (standardWorkBuddy && update.status==="required" && ["upgrade_workbuddy","reload_and_recheck"].includes(action))
     return {step:action==="upgrade_workbuddy" ? "repair" : "reload",
       helperArgs:["repair","workbuddy",runningVersion,...(online ? ["--online","--target="+update.targetVersion] : [])],
@@ -192,18 +305,29 @@ function panelStep({action,runningVersion}) {
     return {step:"resolve_version",nextStep:"按 action 处理版本问题，重新核验运行版本。先核实右栏是否可见，暂缓申请 MCP 邀请。"};
   return {step:"check_panel", nextStep:
     (host === "workbuddy" ? "使用当前任务的内置浏览器工具。不可用时按右栏检查核对宿主设置。" : "核对宿主可见浏览器。") +
-    "复用本任务工作台。仅在纯浏览器模式且无会话时调用 synoframe_open_widget，再导航到完整 browserUrl，分别核对可见性和握手。"};
+    "复用本任务已连接工作台。纯浏览器模式且无会话时调用一次 synoframe_open_widget（presentation=browser），首个工作台地址使用完整 browserUrl（保留 # 片段，勿发到聊天）。核实右栏可见和当前 sessionId 的 requirePage=true 握手后，再调用 synoframe_list_apps 引导登录。"};
 }
 // Explain only a verified blocker. A saved pin cannot establish which
 // executable is running, and a working provider can be hidden by a proxy.
 function workspaceGuide({action,runningVersion}) {
+  if (marketplaceFailed) {
+    const next = preferredServer ? "我会先检查已有的 " + preferredServer + " 能否继续使用。" :
+      registration === "disabled" ? "已有服务处于停用状态。如需使用，请在 WorkBuddy 启用原服务后说「继续」。" :
+      "我会先检查当前任务能否复用已有服务，不用反复点安装。";
+    return {key:"workbuddy_marketplace_failed",message:"WorkBuddy 更新连接器目录失败，尚未确认本次安装成功。" + next};
+  }
   if (unavailable) {
+    if (preferConnector) return {key:"provider_unavailable",message:"已找到 synoframe-mcp 连接器，当前任务还没连上。我会先尝试重连，请保留原工作台和草稿。"};
+    if (host === "workbuddy" && registration === "not_found")
+      return {key:"install_standalone",message:"当前任务未发现 SynoFrame 连接器或已有服务。可以通过 Node.js 20+ 和 npx 下载独立 MCP，注册为 synoframe。如出现下载或配置授权提示，请核对后允许。"};
     const messages={
       disabled:"当前任务里的 SynoFrame 已停用。需要继续时，请在宿主中启用原来的 SynoFrame，再回到这里说「继续」。",
-      multiple:"发现多个 SynoFrame 配置。我会先核对当前任务用的是哪一个，保留已有配置和草稿。",
+      multiple:host === "workbuddy" ? "检测到多个 SynoFrame 服务配置。请保留原工作台和草稿，在 WorkBuddy 中只启用一个服务。新任务推荐连接器 synoframe-mcp，选好后请说「继续」。" : "发现多个 SynoFrame 配置。我会先核对当前任务用的是哪一个，保留已有配置和草稿。",
       unknown:"还没确认当前任务可用的 SynoFrame 服务。我会先核对连接器状态，暂时不用重新登录。"
     };
     if (messages[registration]) return {key:"provider_"+registration,message:messages[registration]};
+    if (manualWorkBuddy && !sessionEligible)
+      return {key:"provider_unavailable",message:"本机已配置 synoframe，但当前任务还用不了。请在 WorkBuddy 的 MCP 管理中检查 synoframe 的连接状态。显示已连接后，新建任务重新选择 SynoFrame，保留原工作台和草稿。"};
     if (registration==="configured" && !sessionEligible)
       return {key:"provider_unavailable",message:"当前任务还没连上已有的 SynoFrame 服务。我会先检查原插件或连接器，请保留工作台页面。"};
     return;
@@ -218,15 +342,59 @@ function workspaceGuide({action,runningVersion}) {
   return {key:stale?"reload_provider":"update_provider",message:reason+step};
 }
 const runtime = versionCheck(supplied);
-console.log(JSON.stringify({ host, scope: supplied ? "host-reported-version" : "local-config-only", registration, entries,sessionEligible,
+const control = workspace && host === "workbuddy" && !marketplaceFailed ? browserControl() : undefined;
+// A failed browser discovery is independent of the MCP registration and
+// version. Keep these facts in the report, but offer no repair/install
+// commands until the host can navigate and we can recheck the provider.
+const panel = browserUnavailable ? {step:"check_browser_control"} : workspace ? panelStep(runtime) : undefined;
+if (manualWorkBuddy && panel && !marketplaceFailed && !browserUnavailable &&
+    ["verify_runtime","host_recovery"].includes(panel.step)) {
+  panel.toolSearch = {tool_names:[manualCapability]};
+}
+if (control) {
+  panel.browserPlugin = browserPlugin;
+  panel.browserControl = control;
+  if (control !== "disabled" && !browserUnavailable) {
+    panel.browserDiscovery = {
+      target:"WorkBuddy Browser", type:"desktop",
+      discover:["mcp__browser__browsers_list","mcp__browser__browser_info"],
+      newTab:"mcp__browser__tabs_new", navigate:"mcp__browser__tab_goto",
+      nextStep:"立即与 MCP 并行查找并调用本任务内置浏览器工具。已有工作台复用，否则先打开一个空白右栏，取得 browserUrl 后直接导航。仅当工具缺失时检查宿主插件状态。",
+      ifUnavailable:browserPlugin === "listed"
+        ? "已有浏览器插件记录，刷新当前任务的浏览器工具一次，仍不可用时在新任务中启用内置浏览器。无需重装 MCP。"
+        : "请先通过 WorkBuddy 核实内置浏览器插件。确认缺少时使用设置 → 浏览器中的官方安装入口，按宿主提示授权。不要安装外部浏览器扩展。"
+    };
+  }
+}
+let guide = workspace && workspaceGuide(runtime);
+if (manualWorkBuddy && unavailable && panel.step === "host_recovery") {
+  panel.firstAction = panel.nextStep;
+  delete panel.browserDiscovery;
+}
+if (browserUnavailable || (control === "disabled" && panel.step === "check_panel")) {
+  const message = control === "disabled"
+    ? "请在 WorkBuddy 设置 → 浏览器开启「允许 WorkBuddy 控制浏览器」，回到原任务说「继续」。"
+    : control === "enabled" && browserPlugin === "listed"
+    ? "浏览器控制已开启，但当前任务没有可用的内置浏览器工具。请在新任务选择 Browser，再发送「架码快速自检」。"
+    : "当前任务无法控制右栏。请在 WorkBuddy 设置 → 浏览器检查内置浏览器插件和控制开关，无需安装 Chrome 扩展。";
+  panel.step = "check_browser_control";
+  panel.nextStep = "保留原工作台和草稿。不申请邀请、不索要编号、不等待登录。工具恢复后先复查原服务和会话。仅在用户明确选择手动配对时给手动入口。";
+  if (browserUnavailable) {
+    panel.firstAction = panel.nextStep;
+    guide = {key:"workbuddy_browser_unavailable", message};
+  } else panel.nextStep = message + panel.nextStep;
+}
+console.log(JSON.stringify({ host, scope: supplied ? "host-reported-version" : hostConnector ? "host-reported-connector" : "local-config-only", registration, entries,preferredServer,sessionEligible,skillNotice,
   skillVersion, minimumMcpVersion, maximumMcpVersionExclusive, recommendedMcpVersion:expectedVersion,
   expectedVersion, ...(online ? {update} : {}), ...runtime,
-  ...(workspace ? {chatGuide:workspaceGuide(runtime),panel:{
-    manualFallback:manualPanelGuide(host),
-    firstAction: host === "workbuddy"
-      ? "先在当前 WorkBuddy 任务展开或复用右侧内置浏览器，在同一标签显示 https://synoframe.com/?agent=workbuddy；不要等待 MCP、版本检查或登录。直接使用当前任务提供的内置浏览器工具，不可用时立即在聊天转述 manualFallback.message，按右栏检查说明处理。确认右栏可见并在聊天报告结果后再按 step 处理，勿等项目依赖安装。"
-      : "先在当前宿主的可见内置浏览器展开或复用 SynoFrame 工作台，打不开时立即在聊天转述 manualFallback.message。不要把右栏显示当作 MCP 已连接。",
-    ...panelStep(runtime),
+  ...(workspace ? {chatGuide:guide,panel:{
+    ...(!browserUnavailable && {manualFallback:manualPanelGuide(host)}),
+    firstAction: control === "disabled"
+      ? "浏览器控制已关闭。保留已连接页面，并行核实 MCP。新连接先引导开启内置浏览器，暂不申请邀请或查询登录状态。"
+      : host === "workbuddy"
+      ? "先在当前 WorkBuddy 任务展开或复用右侧内置浏览器，同时按 step 核对 MCP。用内置浏览器工具复用健康会话，或将新会话返回的 127.0.0.1 工作台作为首次导航，不预开官网。连上后再引导登录。报告 MCP 运行版本、工作台连接和账号确认进度。内置浏览器工具不可用时先核实浏览器控制并刷新工具，无需抄编号。用户明确选择手动配对时只发当前任务已生成的 manualUrl 或 panelUrl，没有地址时先核实服务。"
+      : "先核对 MCP 并准备当前任务的可见内置浏览器，复用已连接会话或直接打开本机工作台。连上后再引导登录。报告 MCP 运行版本、工作台连接和账号确认进度。内置浏览器工具不可用或导航失败时只发当前任务已生成的 manualUrl 或 panelUrl，没有地址时先核实服务。",
+    ...panel,
   }} : {}),
   sessionNpx: process.platform==="win32" ? !!bundledNpxCli() : npx,
   nodeMajor: Number(process.versions.node.split(".")[0]), npx, platform: process.platform, arch: process.arch }));
