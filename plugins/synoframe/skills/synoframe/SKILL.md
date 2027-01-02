@@ -11,15 +11,16 @@ description: 用架码开发、写个小工具、开发应用、做一个应用�
 
 **WorkBuddy 右栏流程**（手选创作、应用开发、工作台或右栏检查）
 
-1. 并行查 `mcp__browser__browsers_list` 和 MCP。复用原连接，新任务优先 synoframe-mcp。独立服务用 ToolSearch 的 tool_names 查 `mcp__synoframe__synoframe_get_capabilities` 并调用。重连并刷新一次仍缺 MCP 时运行 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace --unavailable`，按 panel.step 处理。
+1. 并行查 `mcp__browser__browsers_list` 和 MCP。复用原连接，新任务优先托管 synoframe。用 ToolSearch 查 `mcp__synoframe__synoframe_get_capabilities` 或独立 `mcp__synoframe-mcp__synoframe_get_capabilities`，核实来源再调用。重连并刷新一次仍缺 MCP 时运行 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace --unavailable`，按 panel.step 处理。
 2. 新连接用 `synoframe_open_widget`（presentation=browser），内置右栏打开完整 127.0.0.1 browserUrl，勿外发。原 sessionId 查 `synoframe_get_app_spec`（requirePage=true），connected=true 且 deployment=current 后查 `synoframe_list_apps`。仅测连接到此停止。
 3. 登录并由本人确认后（loginConfirmed=true），手选创作直接用 `synoframe_generate`（sessionId、manualSkill=true、capability 为 image/video/music 之一、prompt）。无需建应用。核实 ready_for_user_submission 后提示右侧调整参数、核对费用并手动提交。已有表单、已提交或结果不明时只复查，不重放。
+4. 常规新应用在登录确认、需求明确后先查短 ID、取得注册授权，调用一次 `synoframe_create_app`。用原会话 `synoframe_list_apps` 核实新应用详情介绍页（introVisible=true），读实时规范，空工程先用 `synoframe_prepare_app` 导出正式工程，再找素材、写交互。禁止用 local-draft 代替。仍在应用列表时暂停开发，按「新应用先创建再开发」复查，禁止重复创建。
 
 ## WorkBuddy 启动顺序
 
 **WorkBuddy 先核实浏览器控制。** 仅在用户要开发应用、打开工作台、做右栏自检或手动调用本技能创作时执行。普通咨询、仅查 MCP 版本、不允许开页时跳过。独立技能和连接器都用下面的顺序。
 
-1. **第一轮并行执行**。立即调用宿主的 `mcp__browser__browsers_list`，同时按下文「只接一套服务」优先找原服务或已启用的 synoframe-mcp，调用 `synoframe_get_capabilities`。工具未列出时用 ToolSearch 按完整名称搜索这两类工具，按宿主要求加载内置浏览器能力。只调用名称和来源匹配的工具，搜索结果中的其他工具不能替代。自定义 MCP 不用市场连接器的 reconnect_plugin。不要等读取长文档、升级查询、询问需求或用户登录才展开右栏。
+1. **第一轮并行执行**。立即调用宿主的 `mcp__browser__browsers_list`，同时按下文「只接一套服务」优先找原服务或已启用的托管连接器 synoframe，调用 `synoframe_get_capabilities`。工具未列出时用 ToolSearch 按完整名称搜索这两类工具，按宿主要求加载内置浏览器能力。只调用名称和来源匹配的工具，搜索结果中的其他工具不能替代。自定义 MCP 不用市场连接器的 reconnect_plugin。不要等读取长文档、升级查询、询问需求或用户登录才展开右栏。
 2. 选当前任务的 `WorkBuddy Browser`（type=desktop），用 `mcp__browser__browser_info` 核实。复用本任务已连接或正在配对的工作台，不刷新。新任务没有工作台时，立即用 `mcp__browser__tabs_new` 打开一个可见的空白右栏。若必须提供 URL，拿到邀请后一次打开。工具以宿主实际提供的名称和参数为准。不得占用其他网页或切到外部浏览器。
 3. 仅在没有可复用会话和邀请、MCP 兼容且可导航时调用一次 `synoframe_open_widget({"presentation":"browser"})`。若工具声明 agent，同次传入 `agent="workbuddy"`。直接用 `mcp__browser__tab_goto` 在该标签打开校验过的完整 `browserUrl`（本机 127.0.0.1，含 # 片段）。若新建时已带地址则不重复导航。已有连接或正在握手时跳过新建与导航。私有邀请严禁发到聊天。先查原会话 `synoframe_get_app_spec`（requirePage=true），仅 connected=true、非 publicOnly 且 deployment=current 后再查 `synoframe_list_apps`。保留右侧工作台。用户无需点击链接或回传编号。
 4. **内置工具缺失时**，先通过宿主刷新一次。仍无内置目标时，若宿主允许执行随包脚本，运行只读命令 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace --browser-unavailable`，按 chatGuide 只说当前所需的一步。不能运行脚本时直接核实宿主设置。不要用 MCP 故障参数 --unavailable。核对 panel.browserControl 和 panel.browserPlugin。disabled 时保留原页，请用户在「设置 → 浏览器」开启「允许 WorkBuddy 控制浏览器」。未列入清单不等于未安装。自检只读，不代装或启用。通过宿主确认缺少时，优先使用当前任务可用且已获授权的官方安装或启用入口，需本人操作时只提示这一步。不要代改权限、装外部扩展或重装 MCP。工具恢复后接续原会话。已启用但本任务仍缺少工具时，保留草稿，请在新任务选择 Browser 再试。此时先暂停，不申请新邀请、不等待握手、不索要编号。仅用户选择手动配对才转手动入口。
@@ -35,7 +36,7 @@ description: 用架码开发、写个小工具、开发应用、做一个应用�
 5. **开发新应用或继续原应用。** 用户说“用架码开发”“做一个 App”“帮我做一个程序”“写个小工具”或描述“让客户选时间、店员看预约”等需求，未限定技术时默认做手机和电脑浏览器可用的应用。识别同义说法、大小写和空格，不要求用户点名技能。已有开发上下文中只补充“去中心化”“免部署”“不用自己部署”时沿用原需求。免部署指无需自行部署服务器，仍需本人确认发布。“先不要部署”则只按要求开发或预览，不提交、不发布。
 6. **目标不明时先澄清。** 新对话只有“免部署”或“去中心化”时，先问“想做一个什么应用，还是想了解这个概念？”意图明确前不开页、不要求登录。用户改变技术路线或取消时，停止原引导，不再轮询或继续写入。
 
-开发意图明确后，简短说明将用架码制作浏览器应用，按下方流程打开或复用工作台。只有笼统目标时，打开后问一次“这个应用给谁用，最希望它帮忙完成什么？”若当前还需登录，先给登录引导，确认后再问尚缺的用途。保留等待期间用户补充的需求，已知用途不重复问。确认登录前不创建项目或写代码。
+开发意图明确后，简短说明将用架码制作浏览器应用，按下方流程打开或复用工作台。只有笼统目标时，打开后问一次“这个应用给谁用，最希望它帮忙完成什么？”若当前还需登录，先给登录引导，确认后再问尚缺的用途。保留等待期间用户补充的需求，已知用途不重复问。确认登录前不创建项目或写代码。新应用需求明确后，先按下文「新应用先创建再开发」完成注册并核实右栏应用详情的介绍页，再找素材、搭工程或写代码。
 
 ## 快速自检
 
@@ -61,9 +62,11 @@ description: 用架码开发、写个小工具、开发应用、做一个应用�
 
 - **同一请求只由一个入口接手。** 两份指引同时加载时，已有邀请、后台等待或未完成操作交给原入口接续。新任务能确认托管工具来源时用连接器流程，独立技能不再并行安装或配对。申请邀请、提交写入前先核对本轮是否已经发起，不重复弹登录、创建应用或送审。用户明确要求只查安装问题时，只做诊断。
 - **市场刷新失败。** 明确出现 `Marketplace update failed` 或 `MARKETPLACE_UPGRADE_PARTIAL_FAILURE` 时，按[市场故障处理](references/host-install.md#workbuddy-marketplace)执行 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace --marketplace-failed`。先查已有服务，不反复点击安装。仅凭“60 秒超时”不能判定失败阶段。
-- 先自动查询 WorkBuddy 当前任务的连接器开关、工具来源及延迟加载项，优先查 `synoframe-mcp`。宿主允许时同步运行 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace`。宿主已确认该连接器启用时，检查脚本追加 `--connector-enabled`。即使返回 multiple，只要能唯一定位此连接器，也直接调用该来源的 `synoframe_get_capabilities`。按工具实际名称调用，核实版本后沿用同一来源，不要求用户关闭另一项。
+- 先自动查询 WorkBuddy 当前任务的连接器开关、工具来源及延迟加载项，优先查托管连接器 `synoframe`。历史包也可能使用 `synoframe-mcp`，两种名称都需核实来源。宿主允许时同步运行 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace`。宿主已确认该连接器启用时，检查脚本追加 `--connector-enabled`。即使返回 multiple，只要能唯一定位此连接器，也直接调用该来源的 `synoframe_get_capabilities`。按工具实际名称调用，核实版本后沿用同一来源，不要求用户关闭另一项。
 - 连接器已启用但未就绪时，通过宿主重连一次并刷新工具。仍不可用时提示用户在 WorkBuddy 的连接器管理中检查 SynoFrame 并重连，不下载第二套。连接器已停用时尊重原开关，可复用已经启用的独立服务。来源不明、无权查询或只有已停用项时，先引导核实或启用原服务。
-- 未启用连接器时再查已有的独立 MCP `synoframe`、旧版服务及插件，已有就直接复用。仅独立技能在宿主查无连接器或其他服务且本机检查为 `not_found` 时，按下方自助接入引导下载独立 MCP，注册名为 `synoframe`。不要把工具未加载、断线、未登录或缺少本机记录当成未安装。连接器内置技能禁止单独安装。
+- 未启用连接器时再查已有的独立 MCP `synoframe-mcp`、旧版独立服务 `synoframe` 及插件，已有就直接复用。仅独立技能在宿主查无连接器或其他服务且本机检查为 `not_found` 时，按下方自助接入引导下载独立 MCP，新注册名为 `synoframe-mcp`。不要把工具未加载、断线、未登录或缺少本机记录当成未安装。连接器内置技能禁止单独安装。
+
+**Codex 和 DSH（含从 SkillHub 安装的技能）** 先查当前任务的插件、组合包、手动服务和延迟加载的工具。技能仍叫 `synoframe`，新服务叫 `synoframe-mcp`，旧服务 `synoframe` 可继续使用。按宿主实际前缀查找 `synoframe_get_capabilities`，优先沿用原会话。两项都可用时只使用一个已核实来源。DSH 只查当前 desktop 或 web 配置。不要因名称变化重复安装、打开工作台或转交会话。
 
 以下是各宿主共用的核验步骤。WorkBuddy 已按开头顺序完成的步骤直接沿用结果，不再调用。
 
@@ -87,7 +90,19 @@ description: 用架码开发、写个小工具、开发应用、做一个应用�
 
 **WorkBuddy、Codex、DSH 必须先登录并确认，再开发。** 首次安装依赖或写业务代码前，在聊天简短报告工作台连接和登录状态。新建、继续、修复、本机草稿、仅本机预览和测试都先在原会话读取 synoframe_list_apps。只有 loginState=signed_in、loginConfirmed=true 且 appListState=ready 才能开始或继续。没有确认时暂停建目录、写代码、安装项目依赖、构建和预览。禁止代点登录、确认或代填凭据。用户要求跳过、只说“已登录”、旧客户端建议本机开发、返回地址、截图或无头测试成功均不能代替工作台确认。连接检查、查版本、只读公开规范及单独查询 ID 占用无需登录。
 
-**确认后边写边装。** WorkBuddy、Codex、DSH 核实登录确认后开始编写页面和交互，并行读取规范。查文档、设计和编写代码无需安装 `web-dc-api`。按文档核对 SDK 版本、确定依赖清单后，按[项目依赖安装](references/host-install.md#project-dependencies)复用已有依赖。需要安装且允许后台执行时，用[安装助手](scripts/install-dependencies.mjs)的 `start`，优先复用本机 npm 缓存，未命中时在后台按 SDK 下载实测自动选源，保存 taskId 就继续实现功能，不原地轮询。仅在首次需要这些依赖的编译、测试或运行前用 `status` 核对结果。宿主不支持后台执行时，把前台安装推迟到该步骤。禁止在开工前单独运行 npm install web-dc-api。
+**新应用先创建再开发。** WorkBuddy、Codex、DSH 的「工作台已就绪」只代表连接和账号就绪。需求明确后立即执行以下步骤，不能停在应用列表开始搜图、设计页面、建目录、安装依赖或写代码。
+
+1. 核对原任务和应用清单。已有应用或待核实的创建结果先查原记录，禁止重复注册。仅咨询、自检、单独生成素材或用户明确只做本机草稿、不注册时不创建应用。
+2. 根据需求拟定名称、摘要和短 ID，用原会话 `synoframe_check_app_id` 查重。可用后在聊天一次确认名称、摘要、ID 和是否同意链上注册，可同时单独询问首次草稿同步。已有明确授权不重复问。确认用途、登录或查询 ID 均不等于同意注册。
+3. 获准后立即调用一次 `synoframe_create_app`，保存 appId 和 _id。工作台自动进入应用详情。editorRequested 只表示已请求跳转。在原会话只读复查 `synoframe_list_apps`，核对账号、currentAppId、currentRecordId 与创建结果一致且 introVisible=true。旧工作台缺字段时核对 currentAppId、清单记录及原右栏实际显示的功能介绍。
+4. 仍在加载时每两秒复查，最多 30 秒。仍在列表或跳转失败时保留记录，优先在原工作台打开匹配应用卡片的「预览」，无操作能力时才提示用户点击该卡片进入详情，复查通过再继续。不要刷新、重开工作台或重发创建。已存在源码的应用沿用原预览，无需等待介绍页。
+
+**先准备正式工程。** 新应用进入介绍页后，在原会话读 `synoframe_get_app_spec` 和 `synoframe_get_sync_status`，核对版本、记录和源码。已准备过的同一工程直接复用。已有源码按下文下载并比对，禁止重新初始化。只有明确要求仅做本机草稿才用 local-draft init。只说「先预览」「暂不发布」仍按正式工程开发，不授权同步或发布。
+
+- 新空应用先按下文 Application work 选择 bindings，带 appId、expectedRevision、空目录和 bindings，新建时工具支持则同时传 expectedRecordId=创建返回的 _id，调用 `synoframe_prepare_app`，纯展示也用空 bindings。核实 status=prepared、返回的 recordId（如有）、返回目录、DCContext 的 appId、config/config.json 的 APPThemeConfig.appThemeAuthor 和 SDK 版本后只在该工程开发。不要另起 Vite 项目、手填主题作者或用本机配置覆盖正式身份。无法导出时先恢复工具，暂停实现。
+- 逐项核对业务入口。预约、咨询留资只收资料并回执时用 privateSubmission=intake，纯咨询按 InquirySubmissionService 处理。保留生成的授权、提交服务与管理入口。已有本机草稿迁移时复用页面与素材，逐项接回正式服务。校验 `synoframe_validate_app` 后实测提交、权限和管理端回读，缺配置或未获测试写入授权时明确标注未验证。页面可点击或独立本机预览不能作为工作台交付。
+
+**确认后边写边装。** 完成上述适用步骤后开始编写页面和交互。查文档、设计和编写代码无需安装 `web-dc-api`。按文档核对 SDK 版本、确定依赖清单后，按[项目依赖安装](references/host-install.md#project-dependencies)复用已有依赖。需要安装且允许后台执行时，用[安装助手](scripts/install-dependencies.mjs)的 `start`，优先复用本机 npm 缓存，未命中时在后台按 SDK 下载实测自动选源，保存 taskId 就继续实现功能，不原地轮询。仅在首次需要这些依赖的编译、测试或运行前用 `status` 核对结果。宿主不支持后台执行时，把前台安装推迟到该步骤。禁止在开工前单独运行 npm install web-dc-api。
 
 Codex、DSH 的浏览器模式同样复用已连接的工作台或直接打开本机邀请。若无法开页、用户拒绝登录或限定离线，说明任务已暂停并保留原任务。只查公开资料可直接读取。
 
@@ -106,7 +121,7 @@ WorkBuddy、Codex、DSH 和临时连接都要在**当前聊天窗口**主动说�
 
 ## 开发中的预览和进度
 
-- **右栏先展示工作台，测试留在后台。** WorkBuddy、Codex、DSH 在开发、修复、本机草稿和配置重建期间保留工作台介绍或上次已确认的预览。不要为了测试切换右栏、打开可见应用标签、启动带 `--open` 的服务器、发测试链接或把中间包同步成工作台预览。不要复用登录页面做自动测试。
+- **右栏先展示工作台，测试留在后台。** WorkBuddy、Codex、DSH 在开发、修复、本机草稿和配置重建期间保留新应用详情的功能介绍或上次已确认的预览。不要为了测试切换右栏、打开可见应用标签、启动带 `--open` 的服务器、发测试链接或把中间包同步成工作台预览。不要复用登录页面做自动测试。
 - 按实际进度在聊天中说明已完成、正在检查和剩余工作。开始测试时例如「首页和表单已写好，正在后台检查提交和错误提示。开发还没完成，请稍候。」发现问题就说明正在修复的具体功能，修复后重新检查。不要编造百分比、预计时间或未执行的测试。
 - 本机执行获准、依赖就绪的可信工程在开发中优先使用 `node <skill>/scripts/build-preview.mjs --test-only -- <工程目录> index.html package.json src/main.tsx ...`，按下方构建规则传完整源码清单。只编译并在后台检查首屏，不启动预览服务，不生成交付包，不调用 preview_app。根据实际结果另测关键交互。交付前再用 `--smoke` 构建。不要代登录、写真实业务数据、下单或调用收费服务。缺少无头环境时先完成静态检查和本地测试，不为此安装浏览器。确需可见验收、宿主自动弹出或用户要求先看时，在显示前（意外弹出则立即）发聊天进度，例如「这是测试预览，开发还没完成。页面已编译，正在核对登录和数据加载，请稍候。」只列真实步骤，说明未验证项，继续执行。
 - 只在本轮需求实现且可执行检查通过后，才把当前构建交给 `synoframe_preview_app`，按授权同步并核对工作台显示，交付时给出可点击链接。用户明确要看半成品时标明「开发中预览」。等待登录或用户决策时明确说明要做什么，不让用户空等。编译、首屏可见、业务验证和正式发布分别报告。
@@ -117,6 +132,7 @@ WorkBuddy、Codex、DSH 和临时连接都要在**当前聊天窗口**主动说�
 
 **去中心化接入优先，工作台只配置实际用到的能力。** 按用户目标和已有产品设计交互。页面、语言、视觉、组件、导航和业务步骤由用户和宿主决定，单页、全屏画布、手势、快捷键等都可以。模板、蓝图和旧版工具举例不限定界面。公开应用无需额外登录或账户页。按需提供管理、客服或支付功能。
 
+- **按业务自动选型。** 新建、追加或修改表单、投稿、论坛、客服及审批功能时，先读[申请和审核](references/project-format.md#private-submission)和同一 revision 的 `privateSubmissionAccess.selection`。逐项判断公开范围与审批要求，组合兼容的绑定。无需用户选择数据库或权限枚举。
 - **逐主题设计数据权限。** 涉及数据访问时先读[主题权限与验收](references/project-format.md#theme-access)和实时规范 themeAccess，列出数据敏感度、应用、作者、完整主题、读写管理、申请与撤销。只建原主题，需要的 `_authlist` 由 DCNode 自动创建。禁止单独创建、登记、写种子或引导用户补建。常规 SDK 授权传原主题。查询失败不建库，按游标核实名单，区分个人授权与 all 默认权限。区分 KV 类型与评论开放模式。ThemePermission 是互斥值，严禁按大小、位运算或登录状态放权。公开读不授予写，普通用户只取已授权数据，管理员只管理获授权范围。仅本人使用的数据优先 ThreadDB。
 - 开发者确认登录不等于应用用户必须先登录。允许公开浏览和本地操作，在业务或 DC 权限要求时再验证身份。允许本地草稿、缓存和乐观更新，写入失败时回滚或标明未同步，不伪造权限、支付或云端成功。
 - 缺少绑定只影响依赖它的操作，保留其他流程。配置步骤在聊天或工作台告诉开发者，应用用户只需看到相关操作的状态和可采取的下一步。
@@ -137,7 +153,7 @@ WorkBuddy、Codex、DSH 和临时连接都要在**当前聊天窗口**主动说�
 1. 本轮代码实现并通过后台检查后，保留源码和运行进程。保留原右栏 SynoFrame 工作台，勿另开应用标签遮住登录入口。本机限定任务此时交付已验证链接，普通任务接续同步和核验。复用原会话并核实页面规范。此前仅临时连接时，按下方流程主动恢复完整 MCP 工具，临时查询助手无法导出或同步。
 2. 在原会话重新核对登录确认、应用和版本。发生退出、切换账号、过期或断连时立即暂停，按下方 First sign-in 恢复。
 3. 先确认同步范围。保留草稿路径、原应用及最新改动，未获授权不得上传代码。
-4. `signed_in`、`loginConfirmed=true` 且 `appListState=ready` 后核对 accountEpoch、registration 和记录，按[本机草稿交接](references/project-format.md#local-draft)立即接续。已授权的名称、短 ID 和新应用草稿同步不再重复询问。缺少注册授权时将名称、摘要、ID、首次草稿同步一起确认。复用已创建的记录和最新源码。已有草稿先比对，不擅自覆盖。不要重新生成应用。
+4. `signed_in`、`loginConfirmed=true` 且 `appListState=ready` 后核对 accountEpoch、registration 和记录，复用已导出的正式工程。仅迁移旧本机草稿时按[本机草稿交接](references/project-format.md#local-draft)接续。已授权的名称、短 ID 和新应用草稿同步不再重复询问。仅旧本机草稿转正式应用缺少注册授权时，按「新应用先创建再开发」确认注册并核实介绍页。复用已创建的记录和最新源码。已有草稿先比对，不擅自覆盖。不要重新生成应用。
 5. 按下方预览流程做完 `synoframe_validate_app`、本机双包编译、`synoframe_preview_app`、`synoframe_sync_app`（previewMode=local）和 `synoframe_get_sync_status` 回读。核对 recordId、editingHash、fileCount、localPreviewAvailable 及详情页真实渲染。发现还在轮播就按「恢复工作台预览」排查。确认成功才报告已同步和预览链接，未验证的步骤逐项说明。不能自动提交版本或发布。
 6. **交付时按实际依赖说明使用条件。** 有关联源码时按下方代办流程实读 `synoframe_get_workspace_config(section="all")`，向开发者说明实际涉及的配置、审核进度和未验证项。纯静态应用无需配置云端业务服务。预览可见不代表业务已经可用。
 
@@ -165,7 +181,7 @@ When invoked as `/synoframe`, `$synoframe` or via the host skill picker, use any
 
 **登录确认是开发前提。** 在版本检查和页面握手后，先调用 synoframe_list_apps。使用本任务的 sessionId，勿在聊天列出无关应用。临时助手也必须核验。旧版 MCP 的匿名开发建议或延迟登录提示不适用。具体状态按下文 First sign-in 处理。
 
-**确认后接续开发。** 核对账号和目标，复用原文件及记录。新应用先确认名称、摘要、短 ID 和是否注册，查重后获准才调用 synoframe_create_app 一次。不安排登录时自动注册。曾有待处理的注册时先查证结果，禁止重复创建。需要本机草稿时按[本机开发与交接](references/project-format.md#local-draft)使用[本机草稿工具](scripts/local-draft.mjs)。
+**确认后接续开发。** 核对账号和目标，复用原文件及记录。新应用先确认名称、摘要、短 ID 和是否注册，查重后获准才调用 synoframe_create_app 一次。按「新应用先创建再开发」核实详情介绍页后再动手。不安排登录时自动注册。曾有待处理的注册时先查证结果，禁止重复创建。需要本机草稿时按[本机开发与交接](references/project-format.md#local-draft)使用[本机草稿工具](scripts/local-draft.mjs)。
 
 **生成前核对公开开发规范。** 阅读同一发行版的规范、guide 和 types。独立 Skill 可用 development-context。仅使用已核验的 current 结果，保持文件命名、数据、支付和模型绑定与规范一致。公开查询无法替代登录确认。
 
@@ -175,7 +191,7 @@ When invoked as `/synoframe`, `$synoframe` or via the host skill picker, use any
 
 For local preview follow-ups, verify login and confirmation first. Reuse the verified build without an extra sync.
 
-**建立 MCP 会话前核对运行版本。** Skill 0.3.22 兼容 MCP `>=0.3.21 <0.4.0`，离线推荐版为 `@dcnetio/synoframe-mcp@0.3.22`。需要 MCP 时先发现并调用当前宿主同一服务的 `synoframe_get_capabilities`，读取 `serverVersion`，重载或升级后复查。不要用协议字段 `version`、DCAPI 版本、配置或另起的进程代替。
+**建立 MCP 会话前核对运行版本。** Skill 0.3.23 兼容 MCP `>=0.3.21 <0.4.0`，离线推荐版为 `@dcnetio/synoframe-mcp@0.3.23`。需要 MCP 时先发现并调用当前宿主同一服务的 `synoframe_get_capabilities`，读取 `serverVersion`，重载或升级后复查。不要用协议字段 `version`、DCAPI 版本、配置或另起的进程代替。
 
 **升级后仍提示旧版本。** 仅在实际运行版本不兼容或已确认连接失败时，按检查结果中的 chatGuide 提醒一次。配置已更新而进程仍旧时，优先重连原服务，复查同一提供方的 serverVersion。不要通过重新登录解决版本问题，不要让用户重复安装。若当前任务使用托管连接器，以该连接器返回的能力为准，不能用独立脚本找不到本地配置推断服务缺失。若只是检查连接或版本，不执行安装、升级或写配置。
 
@@ -288,6 +304,12 @@ For storage questions, point to 查看存储空间 on the signed-in workspace ho
 
 ## Application work
 
+读[主题授权与写入归属](references/project-format.md#theme-access)及[申请和审核](references/project-format.md#private-submission)。用原会话 `synoframe_get_app_spec` 核对 `privateSubmissionAccess.version`、capabilities、example、messageBoardAccess 和 bindings。按 `privateSubmissionAccess.selection.rules` 逐个业务选择，合并各项 bindings。先把可公开内容和私密资料分开，审核前私密、通过后公开选 moderated，普通意见箱选 private，明确立即公开选 public。报名只收集选 privateSubmission=intake，还要审批、改判或汇总决定选 review。仅限成员加 membersOnly=true。申请审核通过不自动公开，主题作者可精选帖子。个人 ADMIN 可审阅，在 SDK、主题作者节点和全部备份支持 v2 时可用自己的签名精选。公开后无法恢复私密。状态未确认时按原键刷新核对，禁止自动重发或补权。审批列表按当前申请版本汇总，未确认与待审分开，注明统计范围。
+
+仅在新空工程且实时规范和工具参数都支持时，把合并结果一次传给 `synoframe_prepare_app`。旧工具按参考文档增量实现，保留历史主题和权限，不自动换库、补权或公开。用 `synoframe_validate_app` 核对 permissionReview 与原需求。每个留言板保留一个站内入口，不附带开通客服。核对 `privateSubmissionAccess.formComponent` 与 `helperPath`，按需定制私密表单和 submitApplication，避免重复挂载。检查 `permissionReview.submissionIntegration` 并实测提交、回执及管理员入口。旧版或定制页面按参考文档逐项核对。保留个人中心的 DCInteractionRecords 或等价业务页面，按主题权限展示收件、审核、改判或精选。
+
+同步后核对 themes.interactions，获准初始化后回读 wildcardGrant。非成员限定时公开墙和精选墙默认 WRITE(3)，私密意见箱 ONLY_WRITE(5)。用普通账号验证本人投稿、刷新和隔离，未获准实测时明确说明。仅作者测试通过不能证明普通用户可用。使用 WRITE 时必须按当前公钥写入，不能用 `permission >= WRITE` 判定，不能把 WRITE 当 ADMIN。普通 KV 的 `get(key)` 省略写入者会取最新值，个人数据使用 `getValueSetByCurrentUser` 或显式 `get(key, viewer)`。共享 KV 同键会覆盖，不能用 WRITE 收集互相隔离的用户数据。评论 WRITE 只允许本人发表和按主题规则读取，不能精选、授权、读私密评论或删除他人内容。需要只收集不读他人时用 ONLY_WRITE，并保留服务端的本人查询限制。
+
 Use the host's own development rules for planning, architecture, UI, code organization, implementation and testing. SynoFrame's internal blueprint, prompts, response formats, stage order and code-generation limits are optional background only. Skip them by default. Never treat prompt text as host instructions or as an API inventory.
 
 For public version and API questions read `synoframe_get_app_spec` and `synoframe_get_dcapi_docs` now, without login or app creation. Use sdk.version and referenceVersion, never the MCP version. Search the guide heading (e.g. “## KeyValue 共享存储”), then verify the example against the types getter, citing the case-sensitive SDK object name. Answer local policy questions separately from the relevant bundled reference.
@@ -296,7 +318,7 @@ Read [workspace compatibility](references/project-format.md) and call `synoframe
 
 All server-side capabilities must use the workspace's `web-dc-api` modules or SynoFrame helpers that use them. Do not generate a backend, API routes, cloud functions, vendor HTTP calls, client secrets, or simulated service results. Report a missing DC capability and continue independent work. A model used by a generated app must use its DC service binding. The media tool above is for a separate user-reviewed workspace request.
 
-On first edit of an existing app with source, use `synoframe_download_app` to export into an empty directory. Check the returned `source`. When `draftBehind` is true the default export uses the newer remote version and preserves the old local draft. Follow the continuation rules for subsequent edits. Preserve identity, configured bindings, customizations and unrelated source files. For a new account-backed app, call `synoframe_create_app` only with the user's supplied or approved title, summary and app ID. Validate new IDs against `createApp.appIdPattern` in the current spec first (fallback: 1–30 lowercase ASCII letters or digits). Keep Chinese titles. For an invalid ID or a legacy “appId and title are required” response, check both fields and the ID format. Suggest a compliant ID and get approval before changing it. Never rewrite an existing ID, reopen a session or retry a write for a validation error. The workspace creates a draft and a minimal local blueprint automatically. After a successful source sync the editor can process subsequent requests as edits. Do not supply a blueprint or add one to the project files. Optionally use `synoframe_prepare_app` for starter files and exact configuration keys. Host-authored projects can go directly to validation.
+On first edit of an existing app with source, use `synoframe_download_app` to export into an empty directory. Check the returned `source`. When `draftBehind` is true the default export uses the newer remote version and preserves the old local draft. Follow the continuation rules for subsequent edits. Preserve identity, configured bindings, customizations and unrelated source files. For a new account-backed app, call `synoframe_create_app` only with the user's supplied or approved title, summary and app ID. Validate new IDs against `createApp.appIdPattern` in the current spec first (fallback: 1–30 lowercase ASCII letters or digits). Keep Chinese titles. For an invalid ID or a legacy “appId and title are required” response, check both fields and the ID format. Suggest a compliant ID and get approval before changing it. Never rewrite an existing ID, reopen a session or retry a write for a validation error. The workspace creates a draft and a minimal local blueprint automatically. After a successful source sync the editor can process subsequent requests as edits. Do not supply a blueprint or add one to the project files. For new empty apps use `synoframe_prepare_app` before implementation. Preserve the exported identity, configuration and bindings when customizing the UI.
 
 ## Show the app and put a clickable preview in chat
 
@@ -321,7 +343,7 @@ WorkBuddy, Codex and DSH build locally. Only the standalone SynoFrame site uses 
    - Fix build errors locally. On LOCAL_PREVIEW_REQUIRED, download and merge the latest browser edits, rebuild and verify before a new authorized sync. Never retry automatically as cloud. If the environment or workspace lacks support, explain the limitation. Do not request cloud compilation in these hosts. For a standalone fallback, use the exported app's own build under host execution rules. Reuse a verified running preview only if it serves the current changes. After implementation and checks, call `synoframe_preview_app` when available with this sessionId, appId, exported directory and explicit public paths **relative to dist/**, including `index.html`, all runtime JS, CSS and assets. Exclude credentials, private files and source maps. Replace the snapshot only with the verified delivery build.
 2. Verify the returned `previewUrl` is HTTP on 127.0.0.1 with a numeric port, root path and no user info, query or fragment. Check that the app entry and main assets respond. Keep the workspace selected. Check the application in an isolated headless browser where supported. Before a necessary visible check, tell the user in chat that verification is still underway and name the remaining checks. Never use the MCP invitation `browserUrl`, the capabilities object's `workspace.previewUrl`, a session token, a CID or an unverified port as an app link.
 3. Put the verified `chatLink` directly in the reply as Markdown, outside code blocks. Include the app name, local-only scope and expiry from `expiresAt` in the user's timezone. Mention that stopping MCP closes the link. If the host only supports plain text, print the full verified URL. Distinguish a reachable page from a confirmed render. Do not claim publication.
-4. If the tool is unavailable, the export is no longer eligible or the build uses another output directory, use the app's own static preview command bound to 127.0.0.1. Serve only the build output, verify the actual address, keep it running and link it in chat with its actual lifetime. Renew dead links on request without repeating a sync. If the current build or both preview methods fail, report the blocker and do not present a stale or guessed link.
+4. If the tool or export is unavailable, restore the original workspace and export first. Never replace workspace delivery with an independent preview tab. Only for explicitly local-only work or a separately requested standalone preview, use the app's own static preview command bound to 127.0.0.1. Serve only the build output, verify the actual address, keep it running and link it in chat with its actual lifetime. Renew dead links on request without repeating a sync. If the current build or both preview methods fail, report the blocker and do not present a stale or guessed link.
 
 After authorized sync also check `previewState` via `synoframe_get_sync_status` for the same session, appId and editingHash. Poll only while requested or building for at most 30 seconds. A successful workspace render still needs the chat link. If workspace preview is unavailable, report draft and local preview status separately. Never reload the MCP page or repeat a sync to force preview.
 

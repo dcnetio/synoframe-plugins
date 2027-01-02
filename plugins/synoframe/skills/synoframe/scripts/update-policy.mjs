@@ -12,6 +12,9 @@ export function compare(a,b) {
   const parts = b.split(".").map(Number);
   return a.split(".").map((n,i) => Number(n)-parts[i]).find(Boolean) ?? 0;
 }
+// Registration names only. The WorkBuddy managed connector keeps its original key.
+export const standaloneServer = "synoframe-mcp";
+export const serverNameFor = version => compare(version,"0.3.23") < 0 ? "synoframe" : standaloneServer;
 const hour = 3600000;
 const limit = 16384;
 const valid = v => typeof v === "string" && stable.test(v);

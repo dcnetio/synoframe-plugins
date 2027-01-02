@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "synoframe": {
+    "synoframe-mcp": {
       "command": "npx",
       "args": [
         "-y",
-        "@dcnetio/synoframe-mcp@0.3.22"
+        "@dcnetio/synoframe-mcp@0.3.23"
       ],
       "env": {
         "SYNOFRAME_ORIGIN": "https://synoframe.com"

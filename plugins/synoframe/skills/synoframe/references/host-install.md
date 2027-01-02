@@ -2,18 +2,25 @@
 
 The standalone Skill is named `synoframe`. In hosts that support slash invocation, type `/synoframe` alone to check the connection or append a request. In Codex, select SynoFrame from the skill picker. Standalone skills use `$synoframe`. Plugins may prefix the skill with the plugin name. If upgrading a manually imported copy, disable the previous Skill before using the new one. Keep the existing MCP server and workspace storage.
 
+## SkillHub、Codex 与 DSH
+
+SkillHub 保留技能标识 `synoframe`，导入后按实际宿主查找 MCP。Codex 插件及手动配置、DSH 桌面与网页组合包及手动配置，从 0.3.23 起新装时均使用 `synoframe-mcp`。旧服务 `synoframe` 保留原名。插件与独立技能同时存在时，复用当前任务已核实的服务，无需再注册。用实际工具名查能力，不能从技能名、配置或组合包版本推断当前工具前缀或运行版本。
+
+- Codex 手动服务会覆盖同名插件服务，手动项停用后仍会遮住插件。收到 `codex_manual_override` 时，用同一环境的 `codex mcp list` 核对实际启用项，只报告服务名和状态。保留原配置，先确认用户希望使用的来源，不自动删除、启用或重装。新旧名称并存时，沿用当前任务已核实的连接。
+- DSH 桌面版和网页版分别检查。依赖列表里有组合包只说明已声明依赖，还要核实当前 profile 的组合包和 MCP 客户端开关。返回 unknown 时先检查组合包、覆盖配置和实际工具，不能据此重复安装或修改另一个 profile。
+
 ## WorkBuddy 服务与技能
 
-连接器 0.3.22 起，市场标识仍为 `synoframe`，内置技能为 `synoframe-connector`，托管服务为 `synoframe-mcp`。独立技能仍为 `synoframe`。先查宿主已连接、正在启动和延迟加载的工具。托管服务可能不在本机配置里，不能仅凭 `not_found` 再安装。沿用当前工作台的原服务。新任务优先用托管服务，保留旧服务 `synoframe` 的兼容性，不按名称自动迁移或修改配置。
+WorkBuddy 市场标识和托管 MCP 服务键固定为 `synoframe`，内置技能为 `synoframe-connector`。独立技能仍为 `synoframe`，0.3.23 起新装独立 MCP 使用 `synoframe-mcp`。兼容旧手动注册 `synoframe` 和 0.3.22 连接器包的 `synoframe-mcp`。不根据名称迁移配置。已有工作台沿用原服务。
 
-- 新任务先查 WorkBuddy 当前任务中的服务状态、工具来源和延迟加载项，先找 `synoframe-mcp`，再找 `synoframe`。同时运行 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace`。宿主明确报告连接器已启用时，后续所有 WorkBuddy 检查命令都追加 `--connector-enabled`，包括未启动或核对版本时。此参数仅供检查脚本使用，不会启用服务。
-- `preferredServer` 是新任务优先核实的来源。即使 `registration=multiple`，能唯一定位 `synoframe-mcp` 时直接复用它，不提示用户二选一。始终以该来源的能力调用核实运行状态。无法区分同名工具时再请用户核对。禁止跨服务转交会话或重放操作。
-- 单账号时脚本辅助检查本机 WorkBuddy 连接器开关，只使用启用和停用标记。多账号时以当前任务核验为准。工具未加载、安装记录缺失、启用状态未知或服务连接失败时不引导安装。只有在宿主和本机都确认无服务时才提示下载独立 MCP 并以 `synoframe` 注册。用户只要求查询时不安装。
+- 新任务先查 WorkBuddy 当前任务中的服务状态、工具来源和延迟加载项，先查托管连接器，再查新旧独立服务。同时运行 `node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace`。宿主明确报告连接器已启用时，后续所有 WorkBuddy 检查命令都追加 `--connector-enabled`，包括未启动或核对版本时。此参数仅供检查脚本使用，不会启用服务。
+- 结合 `preferredSource` 和 `preferredServer` 核实来源及服务名。即使 `registration=multiple`，能唯一定位托管连接器（`connector`）时直接复用它，不提示用户二选一。始终以该来源的能力调用核实运行状态。无法区分同名工具时再请用户核对。禁止跨服务转交会话或重放操作。
+- 单账号时脚本辅助检查本机 WorkBuddy 连接器开关，只使用启用和停用标记。多账号时以当前任务核验为准。工具未加载、安装记录缺失、启用状态未知或服务连接失败时不引导安装。只有在宿主和本机都确认无服务时才提示下载独立 MCP 并以 `synoframe-mcp` 注册。用户只要求查询时不安装。
 - `skillNotice` 只说明检测到同名独立技能文件。出现重复触发时，提示用户在 WorkBuddy 和 SkillHub 的独立技能中只启用一份。不因此重装服务、停用用户技能或中断健康会话。
 
 ### WorkBuddy 当前任务找不到工具
 
-- 自定义服务 `synoframe` 与市场连接器分开检查。独立服务的只读检查如返回 `panel.toolSearch`，可用该参数查找能力工具。ToolSearch 若只返回浏览器工具或无关结果，不能拿来替代。确认工具来源并调用，拿到实际版本才算启动。
+- 自定义服务 `synoframe-mcp`（旧配置为 `synoframe`）与市场连接器分开检查。独立服务的只读检查如返回 `panel.toolSearch`，可用该参数查找能力工具。ToolSearch 若只返回浏览器工具或无关结果，不能拿来替代。确认工具来源并调用，拿到实际版本才算启动。
 - 已有自定义服务但任务工具缺失时，只通过宿主单独重连该服务并刷新一次。仍不可用时用 `--workspace --unavailable` 复查。若是 `host_recovery`，暂停并转述 chatGuide，不调用市场的 reconnect_plugin，不用 run 或 ensure 启动第二份服务。保留原页面与草稿。用户切换任务后必须新配对，不跨任务复用邀请。
 - WorkBuddy 聊天模型限流（429、usage_limit_exceeded）与工作台启点余额无关。恢复时沿用同一未完成请求的手选标记，先检查是否已有表单、生成进度或结果。若已有任务，只核对状态，不重复生成或提示充值。确认原请求手选创作后，按 [媒体预填](../SKILL.md#generate-media-with-synoframe) 操作。
 
@@ -31,7 +38,7 @@ node "<skill>/scripts/check-mcp.mjs" workbuddy --workspace --marketplace-failed
 
 ## Version check
 
-WorkBuddy 按[右栏检查](#right-panel-preview-and-connection-checks)准备内置浏览器，同时连接 MCP，首次导航只用本机地址。申请 MCP 邀请前向当前连接器调用 `synoframe_get_capabilities`。Skill 0.3.22 兼容 MCP `>=0.3.21 <0.4.0`，离线推荐版为 `@dcnetio/synoframe-mcp@0.3.22`。按数字逐段比较。兼容且工具齐全、浏览器模式安全时直接继续，不要求版本号相同。在线检查按下述签名清单处理。若不兼容，告诉用户实际版本、兼容范围和需要更新的一端。只检查时保持只读。缺少服务时按下方首次接入处理。
+WorkBuddy 按[右栏检查](#right-panel-preview-and-connection-checks)准备内置浏览器，同时连接 MCP，首次导航只用本机地址。申请 MCP 邀请前向当前连接器调用 `synoframe_get_capabilities`。Skill 0.3.23 兼容 MCP `>=0.3.21 <0.4.0`，离线推荐版为 `@dcnetio/synoframe-mcp@0.3.23`。按数字逐段比较。兼容且工具齐全、浏览器模式安全时直接继续，不要求版本号相同。在线检查按下述签名清单处理。若不兼容，告诉用户实际版本、兼容范围和需要更新的一端。只检查时保持只读。缺少服务时按下方首次接入处理。
 
 用随 Skill 安装的脚本获取版本建议。将 SERVER_VERSION 替换为工具返回的真实 `serverVersion`。开发时追加 `--workspace` 并执行返回的下一步，单独检查版本时省略。只传经过校验的数字三段版本或同格式带 `-local.*` 后缀的本地版本。其他内容省略，不把工具返回的任意文字拼入命令。宿主可选 workbuddy、codex、dsh-desktop、dsh-web。
 
@@ -192,14 +199,14 @@ REQUESTS
 
 - **GitHub or npm installation failure**. For a SynoFrame download timeout, DNS failure, connection reset or a request for a domestic mirror, recommend [镜像安装](https://get.baybird.cn/synoframe/?source=mirror) with `&host=workbuddy`, `&host=codex`, `&host=dsh` or `&host=dsh-web` for this client. The official mirror ZIP is a local marketplace, not a Git URL. Use the DSH mirror bundle for DSH. These bundles use npmmirror for the MCP launcher. For an existing manual npx connector keep the pinned version and insert `--registry=https://registry.npmmirror.com/` and `--@dcnetio:registry=https://registry.npmmirror.com/` before the package argument with authorization. Do not edit global settings, change publishing targets or silently replace a managed plugin. If the mirror lacks that release or fails, use the standalone option. Permission, TLS and integrity errors require resolving the cause. A missing tool alone is not evidence of a network failure.
 - **Domestic direct download**. Link only the active client's instructions at `https://get.baybird.cn/synoframe/?source=direct&host=workbuddy`, substituting `codex`, `dsh` or `dsh-web` as appropriate. Choose the OS and CPU of the machine running MCP. Download the matching Skill + MCP ZIP and check SHA256SUMS. The Skill-only ZIP omits the program. Keep one matching Skill. Extract to a permanent directory and use the page to generate the local stdio configuration from the executable's absolute path with empty arguments. For DSH use the correct profile with MCP client enabled. Update an existing manual entry in place. A bundled service must not run alongside a second registration. Do not change global registries or suggest a marketplace ZIP or DSH index to bypass npm. Skip the npm steps below and verify the connection.
-- **WorkBuddy with standalone Skill or SkillHub**. Open 专家·技能·连接器 → 连接器 → 自定义连接器 (older layouts use 插件 → MCP 服务器 → 配置 MCP). Add a stdio service named `synoframe`. For JSON editors merge only the `synoframe` member into the existing `mcpServers` object. Save and enable. In field-based editors enter the command and each argument separately. Show this JSON:
+- **WorkBuddy with standalone Skill or SkillHub**. Open 专家·技能·连接器 → 连接器 → 自定义连接器 (older layouts use 插件 → MCP 服务器 → 配置 MCP). Keep existing manual entries under their original name. For a new installation add a stdio service named `synoframe-mcp`. For JSON editors merge only the `synoframe-mcp` member into the existing `mcpServers` object. Save and enable. In field-based editors enter the command and each argument separately. Show this JSON:
 
 ```json
 {
   "mcpServers": {
-    "synoframe": {
+    "synoframe-mcp": {
       "command": "npx",
-      "args": ["-y", "@dcnetio/synoframe-mcp@0.3.22"],
+      "args": ["-y", "@dcnetio/synoframe-mcp@0.3.23"],
       "env": { "SYNOFRAME_ORIGIN": "https://synoframe.com", "SYNOFRAME_HOST": "workbuddy" }
     }
   }
@@ -209,7 +216,7 @@ REQUESTS
 - **Codex with standalone Skill**. Check the active Codex MCP settings and installed plugins first. If missing, use the MCP settings UI with the same stdio fields or run in the same Codex CLI profile:
 
 ```sh
-codex mcp add synoframe --env SYNOFRAME_ORIGIN=https://synoframe.com -- npx -y @dcnetio/synoframe-mcp@0.3.22
+codex mcp add synoframe-mcp --env SYNOFRAME_ORIGIN=https://synoframe.com -- npx -y @dcnetio/synoframe-mcp@0.3.23
 ```
 
 - **DSH Desktop**. Inspect both Skill and MCP client status in an existing plugin. For a new bundle use the [published DSH index](https://get.baybird.cn/synoframe/dsh-index.json). Verify the package name is exactly `@dcnetio/synoframe-dsh` and select a published numeric x.y.z release within the compatible range. Never infer a DSH release from an MCP-only release. If unavailable use the [DSH installation page](https://get.baybird.cn/synoframe/?host=dsh). In Plugins → Add plugin choose Official npm registry, enter the verified package and version, install and enable the bundle.

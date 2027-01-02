@@ -1,6 +1,6 @@
 // Dependency-free, session-scoped MCP client for a standalone Skill. Node 20+.
 // Input is one JSON tool call per line. No HTTP RPC endpoint or stored session.
-import { compare, stable, getUpdates, resolvePolicy } from "./update-policy.mjs";
+import { standaloneServer, compare, stable, getUpdates, resolvePolicy } from "./update-policy.mjs";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -13,11 +13,11 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 
-export const skillVersion = "0.3.22";
+export const skillVersion = "0.3.23";
 export const minimumMcpVersion = "0.3.21";
 export const maximumMcpVersionExclusive = "0.4.0";
 // Pin only the MCP that this helper installs. Existing providers use the range.
-const pkg = "@dcnetio/synoframe-mcp@0.3.22";
+const pkg = "@dcnetio/synoframe-mcp@0.3.23";
 export const expectedVersion = pkg.split("@").at(-1);
 const origin = "https://synoframe.com";
 const file = fileURLToPath(import.meta.url);
@@ -68,14 +68,15 @@ function resumeWorkBuddy(configuredVersion) {
 }
 
 // Keep the pre-probe snapshot. A concurrent settings change cancels the write.
-function prepareWorkBuddy(mirror, previousPin, target = expectedVersion) {
+function prepareWorkBuddy(mirror, previousPin, target = expectedVersion, server = standaloneServer) {
   const upgrading = previousPin !== undefined;
   const root = join(homedir(), ".workbuddy");
   const path = join(root, "mcp.json");
   const eligible = () => {
     const result = check("workbuddy");
     if (!upgrading) return result.registration === "not_found";
-    return result.registration === "configured" && result.entries[0]?.configuredVersion === previousPin &&
+    return result.registration === "configured" && result.preferredSource === "service" &&
+      result.preferredServer === server && result.entries[0]?.configuredVersion === previousPin &&
       stable.test(previousPin) && compare(previousPin,target)<0;
   };
   requireState(eligible(), upgrading ? "UPGRADE_NOT_APPLICABLE" : "REGISTRATION_NOT_EMPTY");
@@ -92,13 +93,13 @@ function prepareWorkBuddy(mirror, previousPin, target = expectedVersion) {
   if (Object.keys(config).length === 0) config.mcpServers = {};
   requireState(object(config.mcpServers), "UNKNOWN_CONFIG");
   if (upgrading) {
-    const item = config.mcpServers.synoframe;
+    const item = config.mcpServers[server];
     const previous = workBuddyPin(item);
     requireState(previous?.pin === previousPin, "CONFIG_CHANGED");
     mirror = previous.mirror;
     item.args[item.args.length-1] = "@dcnetio/synoframe-mcp@" + target;
     item.env = {...item.env, SYNOFRAME_HOST:"workbuddy"};
-  } else config.mcpServers.synoframe = launchConfig("workbuddy", mirror, target);
+  } else config.mcpServers[server] = launchConfig("workbuddy", mirror, target);
   return { mirror, commit() {
     requireState(eligible() && read() === before, "CONFIG_CHANGED");
     const temp = path + "." + randomUUID();
@@ -1228,9 +1229,9 @@ async function main([mode, host, ...options]) {
       unknown:"无法确认宿主配置。检查宿主 MCP 配置文件的读取权限及格式，或在连接器列表核对现有服务。"
     }[status.registration];
     const protectedProvider = status.registration==="configured" && !status.sessionEligible;
-    const {chatGuide,preferredServer,panel}=check(host,"--workspace","--unavailable");
-    write({error:protectedProvider?"CHECK_EXISTING_PROVIDER":"CHECK_HOST_"+status.registration,registration:status.registration,chatGuide,preferredServer,
-      nextStep:preferredServer==="synoframe-mcp" || protectedProvider ? panel.nextStep : nextStep});
+    const {chatGuide,preferredServer,preferredSource,panel}=check(host,"--workspace","--unavailable");
+    write({error:protectedProvider?"CHECK_EXISTING_PROVIDER":"CHECK_HOST_"+status.registration,registration:status.registration,chatGuide,preferredServer,preferredSource,
+      nextStep:preferredSource==="connector" || protectedProvider ? panel.nextStep : nextStep});
     process.exitCode=1;
     return;
   }
@@ -1262,8 +1263,8 @@ async function main([mode, host, ...options]) {
     requireState(!online || requested===target, "UPDATE_TARGET_CHANGED");
     requireState(policy.status==="required" || (online && ["normal","important"].includes(policy.status)), "UPGRADE_NOT_APPLICABLE");
   }
-  const plan = upgrade ? prepareWorkBuddy(false, previous, target) :
-    (registering || persist) ? prepareWorkBuddy(options.includes("--mirror"),pin || undefined,target) : null;
+  const plan = upgrade ? prepareWorkBuddy(false, previous, target, status.preferredServer) :
+    (registering || persist) ? prepareWorkBuddy(options.includes("--mirror"),pin || undefined,target,status.preferredServer) : null;
   if (plan) requireState(status.npx, "NPX_REQUIRED");
   requireState(status.sessionNpx, process.platform==="win32" ? "NPX_CLI_MISSING" : "NPX_REQUIRED");
   const cwd = mkdtempSync(join(tmpdir(),"synoframe-session-"));
@@ -1272,7 +1273,7 @@ async function main([mode, host, ...options]) {
   const recheckProvider = () => {
     const latest=check(host);
     requireState(latest.sessionEligible && latest.registration===status.registration &&
-      latest.entries[0]?.configuredVersion===status.entries[0]?.configuredVersion,"CONFIG_CHANGED");
+      latest.preferredServer===status.preferredServer && latest.entries[0]?.configuredVersion===status.entries[0]?.configuredVersion,"CONFIG_CHANGED");
   };
   let client, chrome, input, stopWatching;
   try {

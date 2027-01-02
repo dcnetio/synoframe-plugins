@@ -45,7 +45,7 @@ synoframe_apply_workspace_config(sessionId, appId, expectedRecordId, expectedRev
 synoframe_list_versions(sessionId, appId, expectedRecordId, offset?, limit?)
 synoframe_get_version(sessionId, appId, expectedRecordId, version, path?, offset?, limit?)
 synoframe_diff_versions(sessionId, appId, expectedRecordId, from, to, expectedEditingHash?, path?, offset?, limit?)
-synoframe_prepare_app(appId, expectedRevision, directory, bindings?)
+synoframe_prepare_app(appId, expectedRevision, directory, bindings?, expectedRecordId?)
 synoframe_validate_app(appId, expectedRevision, files | directory + paths)
 synoframe_preview_app(sessionId, appId, directory, paths, buildId?)
 synoframe_sync_app(appId, expectedRevision, expectedCid, expectedEditingHash, files | directory + paths, reviewedRemoteCid?, initializeThemes?, previewMode?)

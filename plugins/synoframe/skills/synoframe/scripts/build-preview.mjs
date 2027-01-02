@@ -375,6 +375,9 @@ export async function smokePreview(assets, modules, timeout = 8000, candidates =
 export async function buildPreview(root, paths, depsFrom = root, {smoke = false, testOnly = false} = {}) {
   root = resolve(root);
   await directory(root);
+  if (!testOnly && existsSync(join(root, ".synoframe-local.json"))) {
+    throw Error("LOCAL_DRAFT: 本机草稿只能用 --test-only 检查。工作台交付请用 synoframe_prepare_app 导出正式工程后迁移，已有源码先下载比对。");
+  }
   const files = new Map(), seen = new Set();
   const hash = createHash("sha256");
   let budget = 8 << 20;

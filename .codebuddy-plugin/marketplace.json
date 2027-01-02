@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "synoframe",
-      "version": "0.3.22",
+      "version": "0.3.23",
       "source": "./plugins/synoframe",
       "author": {
         "name": "SynoFrame"

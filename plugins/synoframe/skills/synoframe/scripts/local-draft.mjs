@@ -153,7 +153,10 @@ export async function transferDraft(path,exportDir,paths) {
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const [mode,root,dest,...paths]=process.argv.slice(2);
-  if(mode==="init" && root && !dest) console.log(JSON.stringify(await initDraft(root)));
+  if(mode==="init" && root && !dest) {
+    console.error("常规新应用请在工作台创建后用 synoframe_prepare_app 导出正式工程。只有用户明确要求仅做本机草稿时才可加 --local-only。");
+    process.exitCode=1;
+  } else if(mode==="init" && root && dest==="--local-only" && !paths.length) console.log(JSON.stringify(await initDraft(root)));
   else if(mode==="transfer" && root && dest) console.log(JSON.stringify(await transferDraft(root,dest,paths)));
-  else throw Error("Usage: local-draft.mjs init EMPTY_DIR | transfer LOCAL_DIR FRESH_EXPORT src/App.tsx [reviewed source, entity and seed paths]");
+  else throw Error("Usage: local-draft.mjs init EMPTY_DIR --local-only | transfer LOCAL_DIR FRESH_EXPORT src/App.tsx [reviewed source, entity and seed paths]");
 }
